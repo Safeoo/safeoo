@@ -504,15 +504,29 @@ erDiagram
 | 화면 ID | 화면 | 액터 | 주요 행동·전환 | 상태 처리 |
 |---|---|---|---|---|
 | SCR-01 | 로그인 | 전체 | 로그인 → SCR-02 | 오류: 인증 실패 메시지 |
-| SCR-02 | 대시보드 | 전체(카드 권한별) | 카드 클릭 → 상세 화면 | 로딩 스켈레톤, 데이터 없음 "0건", 최신성 경고 배지 |
+| SCR-02 | 대시보드 | 전체(카드 권한별) | 카드 클릭 → 초기 필터를 적용한 상세 목록(§9.1) | 로딩 스켈레톤, 데이터 없음 "0건", 카드별 원천 기준 시각, 최신성 경고 배지 |
 | SCR-03 | 재고 조회 | 재고·품질·관리자 | 필터(사업장/품목/LOT), 행 → SCR-06 | 빈 결과 안내, 원천 기준 시각 표시 |
-| SCR-04 | 소비기한 임박 | 재고관리 | N일 선택, CSV 다운로드(COULD) | 만료/임박 구분 색 |
-| SCR-05 | 재고 변동·이동 불일치 | 재고관리 | 탭: 변동 이력 / 불일치 목록 | OVERDUE·MISMATCH 배지 |
+| SCR-04 | 소비기한 임박 | 재고관리·관리자(읽기 전용) | N일 선택, CSV 다운로드(COULD) | 만료/임박 구분 색 |
+| SCR-05 | 재고 변동·이동 불일치 | 변동: 재고관리 / 불일치: 재고관리·관리자(읽기 전용) | 탭: 변동 이력 / 불일치 목록 | OVERDUE·MISMATCH 배지 |
 | SCR-06 | LOT 추적 | 재고·품질 | LOT 입력 → 역/정추적 트리, 납품처 표 | LOT 없음, 추적 결과 없음 |
-| SCR-07 | 회수 공고 목록·상세 | 품질관리 | 상세: 원문·AI 요약·후보 검토·수동 검색·[AI 영향 분석](SHOULD)·[회수 건 등록] | AI_FAILED 경고, 후보 없음, AI 응답 대기 스피너(타임아웃 30s) |
+| SCR-07 | 회수 공고 목록·상세 | 품질관리·관리자(읽기 전용) | 상세: 원문·AI 요약·후보 검토·수동 검색·[AI 영향 분석](SHOULD)·[회수 건 등록] | AI_FAILED 경고, 후보 없음, AI 응답 대기 스피너(타임아웃 30s) |
 | SCR-08 | 회수 건 목록·상세 | 품질관리 | LOT 확정, 납품처 회수량 입력, 차단 요청, 상태 변경 | 상태 전이 불가 버튼 비활성, 미확인 수량 표기 |
 | SCR-09 | 보고서 | 품질·관리자 | 일자별 PDF 다운로드 | 생성 실패 표시 |
 | SCR-10 | 운영(배치·파일·오류) | 관리자 | Job 이력, 파일 상태, 오류 행, 수동 실행, 재처리 | 실행 중 버튼 비활성 |
+
+### 9.1 대시보드 카드와 상세 목록
+
+| 카드 | 노출 역할 | 도착 화면 | 초기 필터와 집계 단위 |
+|---|---|---|---|
+| 재고 요약 | 재고관리·품질관리·관리자 | SCR-03 재고 조회 | 카드의 사업장·품목 범위, 집계 수준(사업장별·품목별·LOT별), 잔량 0 포함 여부를 유지한다. 전체 요약은 전체 범위로 열고 조회 결과 행을 센다. 재고 수량 합계가 있으면 건수와 별도 지표로 표시한다. |
+| 소비기한 임박 | 재고관리·관리자 | SCR-04 소비기한 임박 | 카드와 같은 사업장·기준일·기간을 적용한다. 기준일부터 기준일+N일(기본 30일)까지의 LOT 행을 센다. 이미 만료된 LOT은 별도로 표시하고 임박 건수에서 제외한다. |
+| 이동 불일치 | 재고관리·관리자 | SCR-05 불일치 탭 | 카드와 같은 사업장 범위에서 `MISMATCH` 또는 `OVERDUE`인 이동 건을 센다. 같은 이동 건은 한 번만 센다. |
+| 신규 공고 | 품질관리·관리자 | SCR-07 공고 목록 | 최초 수집 시각(`first_seen_at`) 기준으로 공고를 센다. 기본 기간은 오늘 포함 최근 7일(KST)로, 6일 전 00:00부터 카드 조회 기준 시각까지다. 기존 공고의 수정은 집계에서 제외한다. 클릭 시 계산된 시작·종료 시각을 그대로 넘긴다. |
+| 검토 대기 | 품질관리·관리자 | SCR-07 공고 목록 | `PENDING` 후보가 하나 이상 있는 공고만 표시한다. 대기 후보가 여러 개여도 공고 한 건으로 센다. |
+
+- 관리자는 임박·불일치·공고 상세를 읽기 전용으로 조회하고 필터를 변경할 수 있다. 공고 후보 검토·수동 추가·AI 분석 요청·회수 건 등록은 품질관리 담당자에게만 제공한다.
+- 카드 건수 아래와 상세 목록 상단의 필터 또는 전체 건수 옆에 실제 `dataAsOf`를 표시한다. 원천이 다르면 각 카드에 해당 원천의 기준 시각을 표시한다.
+- 목록 진입 시 초기 필터를 유지한 채 최신 데이터의 `total`과 `dataAsOf`를 표시한다. 목록 기준 시각이 카드보다 최신이고 건수가 달라졌다면 전체 건수 옆에 `데이터가 갱신되어 카드 12건 → 현재 14건`처럼 안내한다.
 
 프론트엔드: Spring Boot 정적 리소스로 제공하는 HTML/CSS/JS(ES6+, fetch + async/await), 화면당 HTML 1개 + 공통 `app.js`(fetch 래퍼·오류 처리·권한 메뉴). (DEC-005)
 
@@ -523,7 +537,9 @@ erDiagram
 ### 10.1 공통
 - Base `/api`, JSON(UTF-8). 인증: Spring Security 세션(JSESSIONID, HttpOnly, SameSite=Lax) + CSRF 토큰(쿠키→헤더).
 - 페이지: `?page=0&size=50`(최대 200) → `{ "content": [...], "page":0, "size":50, "total": 1234 }`
-- 응답 메타(조회 API): `"dataAsOf": "2026-12-14T09:30:00+09:00"`(원천 기준 시각).
+- 응답 메타(조회 API): `"dataAsOf": "2026-12-14T09:30:00+09:00"`(원천 데이터 기준 시각). 대시보드는 카드별 값과 해당 원천의 `dataAsOf`를 반환한다. 상세 목록은 실제 조회에 사용한 기준 시각을 반환한다.
+- §9.1의 카드 건수와 연결된 목록의 `total`은 같은 권한 범위·초기 필터·`dataAsOf`에서 일치해야 한다. `total`은 페이지 분할 전 전체 건수다. 임박 목록에 만료 LOT을 함께 표시하는 경우 임박 `total`은 별도로 유지한다. 같은 기준 시각에서 건수가 다르면 정합성 오류로 검증한다.
+- 상세 목록은 최신 데이터로 조회한다. 최초 진입 때 카드의 필터를 유지하고, 목록의 `dataAsOf`가 더 최신이며 `total`이 달라지면 §9.1의 갱신 안내를 표시한다.
 - 오류: `{ "code": "VALIDATION_FAILED", "message": "...", "details": [...], "traceId": "..." }`
 
 | 오류 코드 | HTTP | 의미 |
@@ -544,13 +560,13 @@ erDiagram
 | POST `/api/auth/login` `{username,password}` / POST `/api/auth/logout` / GET `/api/auth/me` | F08 | 공개/인증 |
 | GET `/api/inventory?siteCode&itemCode&lotNo&page` | F03-01/02 | INV,QA,ADM |
 | GET `/api/inventory/summary?groupBy=site|item` | F03-01 | INV,QA,ADM |
-| GET `/api/inventory/expiring?days=30&siteCode` | F03-03 | INV,QA,ADM |
+| GET `/api/inventory/expiring?days=30&siteCode&baseDate&page` | F03-03 | INV,ADM |
 | GET `/api/inventory/movements?lotNo&siteCode&from&to` | F03-04 | INV,QA,ADM |
-| GET `/api/transfers?status=MISMATCH,OVERDUE` | F03-05 | INV,QA,ADM |
+| GET `/api/transfers?status=MISMATCH,OVERDUE&siteCode&page` | F03-05 | INV,ADM |
 | GET `/api/freshness` | F03-06 | 인증 |
 | GET `/api/trace/lots/{lotNo}?itemCode&direction=backward|forward` | F04-01/02 | INV,QA,ADM |
 | GET `/api/trace/deliveries?customerCode&lotNo&from&to` | F04-03 | INV,QA,ADM |
-| GET `/api/notices?matchStatus&from&to&page` / GET `/api/notices/{id}` | F05-02 | QA,ADM |
+| GET `/api/notices?matchStatus&from&to&firstSeenFrom&firstSeenTo&candidateStatus&page` / GET `/api/notices/{id}` | F05-02 | QA,ADM |
 | GET `/api/notices/{id}/candidates` | F06-02 | QA,ADM |
 | POST `/api/candidates/{id}/review` `{decision:"ACCEPT"|"REJECT", comment}` | F06-04 | QA |
 | POST `/api/notices/{id}/candidates` `{itemCode}` (수동 추가) | F06-05 | QA |
@@ -575,6 +591,8 @@ erDiagram
     "status": "PENDING" } ],
   "aiGenerated": true }
 ```
+
+공고 목록의 `firstSeenFrom`·`firstSeenTo`는 오프셋을 포함한 시각으로 받아 `first_seen_at`에 양 끝을 포함해 적용한다. `candidateStatus=PENDING`은 해당 상태 후보가 하나 이상 있는 공고를 조회하며 `total`은 공고 단위로 계산한다.
 
 ### 10.3 Batch Job·Step (DEC-007)
 
