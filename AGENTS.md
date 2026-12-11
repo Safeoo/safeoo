@@ -72,8 +72,9 @@
   - 데이터 반영(검증·멱등·잔량·LOT 관계) → B
   - 실패 처리(재시작·재처리·외부 API·AI 실패) → C
 - 코멘트 머리표: `[필수]` `[제안]` `[질문]`. `[필수]`가 남아 있으면 merge하지 않는다.
-- 작업 브랜치 → `dev`는 Squash merge. 승인 후 작성자가 직접 merge한다.
-- `dev` → `main`은 Merge commit(squash하면 `main`과 `dev`의 기록이 갈라져 다음 갱신 때 충돌한다).
+- 모든 PR은 Merge commit으로 합친다. 승인 후 작성자가 직접 merge한다.
+  - 작업 브랜치의 커밋이 `dev`에 그대로 남으므로 §3 커밋 규칙(커밋 하나 = 변경 하나, 컴파일이 깨진 커밋 금지)을 지킨다.
+  - `dev` → `main`은 특히 squash하면 안 된다. `main`과 `dev`의 기록이 갈라져 다음 갱신 때 충돌한다.
 - CI가 없는 동안 작성자가 로컬 테스트 결과를 PR에 남긴다.
 - 800줄·30파일 이상이면 나눌 수 있는지 검토한다.
 
@@ -114,5 +115,5 @@
 | 브랜치 | 최초 커밋을 `main`에 push한 뒤 `dev` 생성 |
 | 기본 브랜치 | `dev` (PR 대상이 자동으로 `dev`가 되고, 기본 브랜치는 삭제되지 않음) |
 | 브랜치 보호 | 걸지 않음 |
-| Merge 방식 | Squash merge, Merge commit 허용 (rebase merge 끔) |
+| Merge 방식 | Merge commit (squash·rebase merge는 쓰지 않음) |
 | 브랜치 정리 | merge 후 head 브랜치 자동 삭제 (`dev`는 기본 브랜치라 삭제되지 않음) |
