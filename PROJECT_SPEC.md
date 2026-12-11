@@ -253,21 +253,22 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 
 | txn_type | 발생 사업장 | 대상 | 증감 | 필수 참조 |
 |---|---|---|---|---|
-| MATERIAL_RECEIPT | 공장 | 원재료 LOT | + | counterparty=공급사, mfg/expiry 필수(신규 LOT) |
+| MATERIAL_RECEIPT | 공장 | 원재료 LOT | + | counterparty=공급사, mfg/expiry 필수 |
 | PRODUCTION_CONSUME | 공장 | 원재료 LOT | − | ref_no=production_no |
 | PRODUCTION_OUTPUT | 공장 | 완제품 LOT | + | ref_no=production_no, mfg/expiry 필수 |
 | TRANSFER_OUT | 공장/물류 | 완제품 LOT | − | ref_no=shipment_no, counterparty=도착 사업장 |
-| TRANSFER_IN | 공장/물류 | 완제품 LOT | + | ref_no=shipment_no |
+| TRANSFER_IN | 공장/물류 | 완제품 LOT | + | ref_no=shipment_no, counterparty=출발 사업장 |
 | DELIVERY | 물류(공장 직납 허용) | 완제품 LOT | − | counterparty=납품처 |
 | RETURN | 물류 | 완제품 LOT | + | counterparty=납품처, ref_no=원 납품 txn_id |
 | DISPOSAL | 공장/물류 | 모든 LOT | − | - |
 
 - 지원하지 않는 거래(재고 실사 조정, 원재료 사업장 간 이동, 분할 포장 등)는 범위 제외. 수신 시 `UNSUPPORTED_TYPE` 오류.
 - **정정 정책**: 거래 수정·삭제는 없다. 정정은 상쇄 거래(반대 방향) + 신규 거래로 표현한다. 같은 거래 ID로 내용이 다른 재전송은 `TXN_CONFLICT`.
-- **거래 ID 유일성 범위**: `(site_code, source_txn_id)`. 사업장 시스템이 부여.
+- **거래 ID 유일성 범위**: `(site_code, source_txn_id)`. 사업장 시스템이 부여. 형식(§8.2)에 사업장 코드가 들어가므로 RETURN의 `ref_no`(원 납품 txn_id)만으로 원 거래를 특정할 수 있다.
+- **LOT 날짜**: MATERIAL_RECEIPT·PRODUCTION_OUTPUT은 같은 LOT가 이미 있어도 mfg/expiry를 항상 보낸다. 기존 LOT와 다르거나 expiry < mfg이면 `LOT_DATE_MISMATCH`.
 - **음수 재고**: 허용하지 않는다. 적용 시 잔량 < 0이면 행을 `NEGATIVE_STOCK` 격리, 이후 재처리(늦게 도착한 선행 거래 대비).
 - **늦게 도착한 거래**: occurred_at과 무관하게 수신 순서로 반영(잔량은 합계라 순서 무관). 이력 화면은 occurred_at 기준 정렬.
-- **단위**: 완제품 `EA`, 원재료 `KG` 또는 `EA`(품목 마스터 기준). 수량 DECIMAL(15,3). 단위가 마스터와 다르면 `UNIT_MISMATCH`.
+- **단위**: 완제품 `EA`, 원재료 `KG` 또는 `EA`(품목 마스터 기준). 수량 DECIMAL(15,3): 소수 셋째 자리까지, `EA`는 정수만. 단위가 마스터와 다르면 `UNIT_MISMATCH`.
 - **기준 시각**: 모든 시각은 KST(+09:00). DB DATETIME은 KST로 저장.
 
 ### 7.2 이동 정합성
@@ -276,7 +277,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 - IN이 OUT보다 먼저 도착하면 `IN_BEFORE_OUT`으로 보류 후 다음 정합성 실행에서 매칭.
 
 ### 7.3 파일 상태 전이 (`ingest_file.status`)
-`RECEIVED` → `PROCESSING` → `COMPLETED` | `COMPLETED_WITH_ERRORS` | `FAILED`(재시작 시 `PROCESSING`) ; 등록 단계 거부 `REJECTED`(해시 충돌, 행 수 불일치 – .done의 rows와 실제 행 수 다름). 파일 seq 공백은 `site_feed_status.missing_seq`에 기록.
+`RECEIVED` → `PROCESSING` → `COMPLETED` | `COMPLETED_WITH_ERRORS` | `FAILED`(재시작 시 `PROCESSING`) ; 등록 단계 거부 `REJECTED`(파일 단위 오류 코드는 §8.2: 해시 충돌, 행 수·해시 불일치, 파일명·헤더 오류). 파일 seq 공백은 `site_feed_status.missing_seq`에 기록.
 
 ### 7.4 회수·AI 정책
 - 제품 식별(어떤 자사 품목인가)과 회수 대상 제조분 식별(어떤 LOT인가)을 구분한다. 전자는 규칙/AI 후보 + 담당자 검토, 후자는 백엔드 계산 + 담당자 확정.
@@ -309,29 +310,91 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 
 - 분포: 품목 판매량 파레토(상위 20% 품목이 출고 70%), 요일·월 계절성 약하게, 원재료 소비기한 30~365일, 완제품 7~540일.
 
-### 8.2 파일 계약 (CSV) – `설계 결정`, ①에서 확정
+### 8.2 파일 계약 (CSV) – `설계 결정`(① 확정안, B·C 검토)
 
-- 경로: `data/inbox/{SITE}/{SITE}_{yyyyMMddHHmmss}_{seq6}.csv` + 동일명 `.done`
+**파일**
+- 경로: `data/inbox/{SITE}/{SITE}_{yyyyMMddHHmmss}_{seq6}.csv` + 같은 이름의 `.done`
+  - `yyyyMMddHHmmss`: 파일 생성 시각(KST)
+  - `seq6`: 사업장별로 1부터 1씩 증가하는 6자리 번호(0으로 채움). 빠진 번호는 seq 누락으로 기록(`site_feed_status.missing_seq`)
 - 작성 절차: `.csv.tmp` 작성 → rename `.csv` → `.done` 작성. 배치는 `.done` 존재 시에만 처리.
 - `.done` 내용(JSON): `{"file":"F01_20261214093000_000123.csv","rows":245,"sha256":"..."}`
-- 인코딩 UTF-8(BOM 없음), 구분자 `,`, RFC 4180 인용, 헤더 1행.
+  - `rows`: 헤더를 뺀 데이터 행 수
+  - `sha256`: CSV 파일 바이트 전체의 SHA-256, 소문자 16진수 64자
+- 인코딩 UTF-8(BOM 없음), 구분자 `,`, RFC 4180 인용, 헤더 1행(아래 컬럼 순서 그대로), 줄바꿈 LF 또는 CRLF.
+- 빈 칸(`,,`)은 값 없음.
 - 처리 후 이동: `data/archive/{yyyyMMdd}/`, 거부 파일 `data/rejected/`.
+- `data/inbox/{SITE}/ack/`(차단 요청 ACK)는 거래 파일 스캔 대상이 아니다.
+
+**식별자 형식**
+
+| 대상 | 형식 | 예 | 비고 |
+|---|---|---|---|
+| 사업장 | 공장 `F01`~`F05`, 물류센터 `D01`~`D20` | `F01`, `D12` | §1.2 |
+| 납품처 | `C0001`~`C0500` | `C0042` | |
+| 공급사 | `S001`~`S080` | `S017` | |
+| 품목 | 완제품 `P0001`~`P0400`, 원재료 `M0001`~`M0600` | `P0123`, `M0412` | 첫 글자로 유형 구분 |
+| LOT 번호 | `{품목코드}-{제조일 yyyyMMdd}-{순번 2자리}` | `P0123-20261214-01` | 품목코드가 들어가 전사 유일. DB 키는 `(item_id, lot_no)` 유지 |
+| 거래 ID | `{사업장}-T{순번 9자리}` | `F01-T000000123` | 사업장별 증가, 전사 유일 |
+| 생산 번호 | `PR-{공장}-{yyyyMMdd}-{순번 3자리}` | `PR-F01-20261214-003` | |
+| 출고 번호 | `SH-{출발 사업장}-{yyyyMMdd}-{순번 4자리}` | `SH-F01-20261214-0007` | 출고 1건 = LOT 1개(④ `transfer` PK 결정에 맞춤) |
+
+**컬럼** (헤더 순서)
 
 | 컬럼 | 타입 | 필수 | 설명 |
 |---|---|---|---|
-| txn_id | string(40) | Y | 사업장 부여 거래 ID |
-| txn_type | enum | Y | §7.1 |
-| occurred_at | ISO-8601 +09:00 | Y | 발생 시각 |
-| site_code | string | Y | 파일 사업장과 동일해야 함 |
-| item_type | PRODUCT/MATERIAL | Y | |
-| item_code | string | Y | 마스터 코드 |
-| lot_no | string(40) | Y | |
-| qty | decimal | Y | > 0 (증감은 유형으로 결정) |
-| unit | string | Y | EA/KG (대소문자 무관, 표준화) |
-| counterparty_type | SITE/CUSTOMER/SUPPLIER/빈값 | 조건 | |
-| counterparty_code | string | 조건 | |
-| ref_no | string | 조건 | production_no / shipment_no / 원 txn_id |
-| mfg_date, expiry_date | yyyy-MM-dd | 조건 | 신규 LOT 생성 거래 |
+| txn_id | string(40) | Y | 거래 ID 형식 |
+| txn_type | enum | Y | §7.1 8종 |
+| occurred_at | ISO-8601, `+09:00` 포함 | Y | 발생 시각. 예 `2026-12-14T09:30:00+09:00` |
+| site_code | string | Y | 파일 사업장과 같아야 함 |
+| item_type | PRODUCT/MATERIAL | Y | 품목 마스터와 같아야 함 |
+| item_code | string(20) | Y | 품목 마스터 코드 |
+| lot_no | string(40) | Y | LOT 번호 형식 |
+| qty | decimal | Y | > 0, 소수 셋째 자리까지, `EA`는 정수. 증감 방향은 유형으로 결정 |
+| unit | string | Y | `EA`/`KG` (대소문자 무관, 대문자로 표준화) |
+| counterparty_type | SITE/CUSTOMER/SUPPLIER | 조건 | 아래 표 |
+| counterparty_code | string(10) | 조건 | 아래 표 |
+| ref_no | string(40) | 조건 | 아래 표 |
+| mfg_date, expiry_date | yyyy-MM-dd | 조건 | 아래 표 |
+
+**거래 유형별 조건부 컬럼** ("-"는 비워 둔다. 값이 있으면 `INVALID_FORMAT`)
+
+| txn_type | 발생 사업장 | item_type | counterparty | ref_no | mfg/expiry |
+|---|---|---|---|---|---|
+| MATERIAL_RECEIPT | 공장 | MATERIAL | SUPPLIER / 공급사 | - | 필수 |
+| PRODUCTION_CONSUME | 공장 | MATERIAL | - | 생산 번호 | - |
+| PRODUCTION_OUTPUT | 공장 | PRODUCT | - | 생산 번호 | 필수 |
+| TRANSFER_OUT | 공장/물류 | PRODUCT | SITE / 도착 사업장 | 출고 번호 | - |
+| TRANSFER_IN | 공장/물류 | PRODUCT | SITE / 출발 사업장 | 출고 번호 | - |
+| DELIVERY | 물류·공장 | PRODUCT | CUSTOMER / 납품처 | - | - |
+| RETURN | 물류 | PRODUCT | CUSTOMER / 납품처 | 원 DELIVERY 거래 ID | - |
+| DISPOSAL | 공장/물류 | 모두 | - | - | - |
+
+**오류 코드**
+
+| 단위 | 코드 | 조건 | 처리 |
+|---|---|---|---|
+| 파일 | `DUPLICATE_FILE` | 같은 파일명·같은 해시 재전달 | 등록하지 않고 로그만 |
+| 파일 | `FILE_CONFLICT` | 같은 파일명·다른 해시 | `REJECTED` |
+| 파일 | `FILE_NAME_INVALID` | 파일명 형식 오류, 폴더 사업장과 파일명 사업장 불일치 | `REJECTED` |
+| 파일 | `ROW_COUNT_MISMATCH` | `.done`의 `rows` ≠ 실제 데이터 행 수 | `REJECTED` |
+| 파일 | `HASH_MISMATCH` | `.done`의 `sha256` ≠ 실제 해시 | `REJECTED` |
+| 파일 | `HEADER_INVALID` | 헤더가 컬럼 순서와 다름 | `REJECTED` |
+| 행 | `MISSING_FIELD` | 필수·조건부 필수 값 없음 | 행 격리 |
+| 행 | `INVALID_FORMAT` | 형식·자릿수 오류, 비워야 할 칸에 값, 거래 상대 유형이 표와 다름 | 행 격리 |
+| 행 | `UNSUPPORTED_TYPE` | 8종 외 거래 유형 | 행 격리 |
+| 행 | `SITE_MISMATCH` | `site_code` ≠ 파일 사업장 | 행 격리 |
+| 행 | `INVALID_SITE_FOR_TYPE` | 그 사업장 종류에서 발생할 수 없는 유형 | 행 격리 |
+| 행 | `UNKNOWN_CODE` | 미등록 품목·사업장·거래처 코드 | 행 격리 |
+| 행 | `ITEM_TYPE_MISMATCH` | `item_type`이 마스터 또는 유형 대상과 다름 | 행 격리 |
+| 행 | `INVALID_QTY` | qty ≤ 0, `EA`인데 소수 | 행 격리 |
+| 행 | `UNIT_MISMATCH` | 단위가 품목 마스터와 다름 | 행 격리 |
+| 행 | `LOT_DATE_MISMATCH` | expiry < mfg, 기존 LOT와 날짜 다름 | 행 격리 |
+| 행 | `TXN_CONFLICT` | 같은 거래 ID·다른 내용 | 행 격리 |
+| 행 | `NEGATIVE_STOCK` | 반영하면 잔량 < 0 | 행 격리, 이후 재처리 |
+
+- 한 행에 오류가 여럿이면 처음 판정된 코드 하나만 기록한다. 기본 컬럼(필수·형식·유형) → 사업장 → 코드·마스터 → 유형별 조건부 컬럼 → 수량·단위·날짜 순으로 판정한다.
+- `TXN_CONFLICT`, `NEGATIVE_STOCK`, 기존 LOT와의 `LOT_DATE_MISMATCH`는 DB 상태가 필요해 Writer 단계에서 판정한다(§10.3). 나머지는 Processor에서 판정한다.
+- 예시 파일과 검증 스크립트: `docs/samples/`
 
 출고 차단 요청: `data/outbox/{SITE}/BLOCK_{request_id}.csv` (request_id, lot_no, item_code, reason, requested_at) → ACK: `data/inbox/{SITE}/ack/ACK_{request_id}.csv` (request_id, result OK/FAIL, applied_at, message).
 
@@ -661,12 +724,12 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 
 | 작업 | STEP | 주담당 | 선행 | 일자 | 완료 조건 및 산출물 |
 |---|---|---|---|---|---|
-| ⓪ Git 저장소·문서 구조·`CLAUDE.md` 초안 | 1 | A | - | 12-11(금) | 저장소에 문서·`CLAUDE.md`·`docs/CONVENTIONS.md`·tasks/logs 파일 |
+| ⓪ Git 저장소·문서 구조·`AGENTS.md` 초안 | 1 | A | - | 12-11(금) | 저장소에 문서·`AGENTS.md`·`docs/CONVENTIONS.md`·tasks/logs 파일 |
 | ① 데이터 설계 | 1 | A | 명세, ⓪ | 12-11(금) | §7.1·§8.2 확정 PR, 샘플 CSV |
 | ② UI/UX 기본 설계 + 공통 API 규칙 | 1 | B | 명세, ⓪ | 12-11(금) | §9·§10 확정 PR |
 | ③ 외부 API·AI 검증 | 1 | C | 명세, ⓪ | 12-11(금) | §8.5·§10.4 확정 PR, I0490 응답 확인 또는 fixture, LLM 호출 확인, 인증키 신청 |
 | ④ ERD·DB 스키마 설계 | 1 | B | ①②③ | 12-14(월) | ERD·DDL·테이블 명세 확정 |
-| ⑤ 프로젝트 환경 구축 | 2 | A | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–MySQL 연결, `.env.example`, `CLAUDE.md` 실행 방법 |
+| ⑤ 프로젝트 환경 구축 | 2 | A | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–MySQL 연결, `.env.example`, `AGENTS.md` 실행 방법 |
 | ⑥ 공통 DB 구축(Flyway) | 2 | B | ④⑤ | 12-14(월) | Flyway로 공통 테이블 생성 |
 | ⑦ 샘플 데이터 생성 | 2 | A | ① | 12-14(월) | 샘플 CSV·테스트용 마스터 데이터 |
 | ⑧ 공통 UI 구현 | 2 | A | ②⑤ | 12-16(수) | 공통 레이아웃·fetch 래퍼 |

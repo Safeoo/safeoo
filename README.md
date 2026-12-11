@@ -54,7 +54,7 @@
 | B | 데이터 정합성 | ERD·DB, 정합성 검증, 재고 관리, LOT 추적, 회수 관리 |
 | C | 장애 복구 | 식약처 API 연동, AI 요약·후보 매칭, 장애 복구, 위험 브리핑 PDF |
 
-**개발 방식**: 명세(`PROJECT_SPEC.md`)를 기준으로 각자 Claude Code로 구현하고, 모든 변경은 PR 교차 검수를 거칩니다. 설계 결정과 검증 결과는 `docs/logs/`에 기록합니다.
+**개발 방식**: 명세(`PROJECT_SPEC.md`)를 기준으로 각자 AI 코딩 도구(Claude Code, Codex 등)로 구현하고, 모든 변경은 PR 교차 검수를 거칩니다. 설계 결정과 검증 결과는 `docs/logs/`에 기록합니다.
 
 ## 문서
 
@@ -63,7 +63,7 @@
 | [PROJECT_SPEC.md](PROJECT_SPEC.md) | 요구사항 명세: 기능과 인수 조건, 데이터·API 계약, 의사결정 기록 |
 | [docs/USE_CASE_DIAGRAM.md](docs/USE_CASE_DIAGRAM.md) | 유스케이스 다이어그램과 시스템 내부 흐름 |
 | [docs/TEAM_PLAN.md](docs/TEAM_PLAN.md) | 개발 계획: 작업 순서, 역할 분담, 검수 방식 |
-| [CLAUDE.md](CLAUDE.md) | 협업 규칙: Git·PR 규칙, AI 개발 지침 |
+| [AGENTS.md](AGENTS.md) | 협업 규칙: Git·PR 규칙, AI 개발 지침 |
 | [docs/CONVENTIONS.md](docs/CONVENTIONS.md) | 코드·설계·테스트 규칙 |
 | [docs/logs/](docs/logs/) | 개발 기록: 설계 결정, 검증 결과, 트러블슈팅 |
 
@@ -72,7 +72,8 @@
 ```
 safeoo/
 ├── PROJECT_SPEC.md          요구사항 명세
-├── CLAUDE.md                협업 규칙·AI 개발 지침
+├── AGENTS.md                협업 규칙·AI 개발 지침
+├── CLAUDE.md                AGENTS.md를 불러오는 한 줄(Claude Code용)
 ├── .github/                 PR 템플릿
 ├── docs/
 │   ├── CONVENTIONS.md  TEAM_PLAN.md  USE_CASE_DIAGRAM.md
