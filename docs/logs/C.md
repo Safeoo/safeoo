@@ -22,3 +22,35 @@
 ### 다음
 - 다음 작업
 -->
+
+## 2026-12-11 · ③ 외부 API·AI 검증
+
+### 구현
+- I0490 실제 응답 fixture 7개 저장 (`fixtures/i0490/`, 정상 2 + 결과 코드별 5)
+- AI-SUM·AI-MATCH 프롬프트 v0과 출력 JSON 스키마 (`docs/ai/prompts/`, `docs/ai/schemas/`)
+- `PROJECT_SPEC.md` §8.5, §10.4, DEC-010, §14.2 갱신 (v0.4)
+
+### 결정과 이유
+- I0490 래퍼는 공개 샘플 키(`sample`)로 실호출해 확정했다. 인증키 없이도 응답 구조·결과 코드를 실제 값으로 고정할 수 있어서 수기 fixture보다 낫다.
+- 오류 응답에 `row` 키가 없다 → 변환 클래스가 `row` 부재를 0건으로 처리해야 한다(NPE 방지). HTTP는 항상 200이므로 `RESULT.CODE`로만 판단한다.
+- 날짜 파싱은 AI가 아니라 변환 클래스(정규식)에서 한다. 원문 형식이 6가지 이상이고, LOT 선택은 백엔드 계산 원칙(§7.4)이기 때문.
+- LLM은 SSAFY GMS(OpenAI 호환)로 정했다. 기본 모델 `gpt-4.1-mini`. strict JSON 스키마와 Tool Calling이 게이트웨이를 거쳐 동작하는 것을 확인했다.
+- 프롬프트는 backend가 아직 없어서 `docs/ai/`에 두고, ⑤ 이후 `src/main/resources/prompts/`로 옮긴다.
+
+### 검증
+- I0490 (2026-12-11 17:40경): INFO-000(정상), INFO-100(잘못된 키), INFO-200(데이터 없음), INFO-700(당일 19시 전 증분), ERROR-302(날짜 형식), ERROR-303(7일 초과 증분) 응답 구조 확인.
+- LLM 핑: `gpt-4.1-mini` 1.73s, `gpt-4o-mini` 1.31s (HTTP 200).
+- AI-SUM v0 스모크 (gpt-4.1-mini, temperature 0, 실제 공고 5건): 스키마 통과 5/5, 지연 2.68~3.24s, 입력 461~508·출력 94~121 토큰. 결과: `docs/ai/eval/2026-12-11_ai-sum_v0_smoke.json`.
+- Tool Calling: `searchProducts` 호출 생성 확인 (finish_reason `tool_calls`, 1.39s).
+- fixture·문서·결과 파일에 키 문자열 없음 확인.
+
+### 미해결
+- **I0490 인증키 미발급**. 샘플 키는 `startIdx/endIdx`를 무시하고 5건만 줘서 페이지 루프, ERROR-336, 실제 `total_count`, "호출제한 2000" 단위는 키 발급 후 확인.
+- GMS 사용량·비용 한도 미확인.
+- AI-SUM v0 문제: 요약에 "소비기한까지 회수된다" 같은 원문에 없는 해석 1건. v1에서 날짜를 요약에서 빼도록 수정.
+- 결정 필요: `severityHint`를 AI에서 빼고 회수등급으로 계산할지, 위해 유형에 `영업·신고 위반`을 추가할지 (B·팀 검토).
+- `.env.example`은 `LLM_API_KEY`, 실제 로컬 `.env`는 `LLM_KEY`로 이름이 다름 → `.env`를 예시 이름에 맞춘다.
+
+### 다음
+- I0490 인증키 발급 후 페이지 루프·호출 제한 실확인, fixture 보강
+- 12-14: 외부 API·LLM 연동 코드 환경, 3-3 장애 복구 검증 시나리오 초안

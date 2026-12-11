@@ -487,15 +487,23 @@ erDiagram
     SUPPLIER ||--o{ ITEM : "원재료 공급"
 ```
 
-### 8.5 I0490 외부 데이터 계약 (`확정(공식 자료)` – 페이지 확인 2026-12-10, 실호출 `검증 필요`)
+### 8.5 I0490 외부 데이터 계약 (`확정(공식 자료)` – 페이지 확인 2026-12-10, 래퍼·결과 코드 `확정(실호출)` 2026-12-11 샘플 키, 페이지 루프 `검증 필요`)
 - URL: `http://openapi.foodsafetykorea.go.kr/api/{keyId}/I0490/json/{startIdx}/{endIdx}[/CHNG_DT=YYYYMMDD]`
-- 선택 파라미터: `CRET_DTM`(등록일), `PRDLST_REPORT_NO`, `CHNG_DT`(해당일 이후 변경분).
-- 제약: 1회 최대 1,000건(ERROR-336), 증분 파라미터 없으면 시간당 100회(INFO-320), 06~19시 300회(ERROR-503), 당일 변경분은 19시 이후(INFO-700), 증분 조회는 7일 이내(ERROR-303). 메타 "호출제한 2000"의 기준 단위는 미확인.
-- 응답 필드: PRDTNM, RTRVLPRVNS, BSSHNM, ADDR, TELNO, BRCDNO, FRMLCUNIT, MNFDT, RTRVLPLANDOC_RTRVLMTHD, DISTBTMLMT, PRDLST_TYPE, IMG_FILE_PATH, PRDLST_CD, CRET_DTM, RTRVLDSUSE_SEQ(자연키), PRDLST_REPORT_NO, RTRVL_GRDCD_NM, PRDLST_CD_NM, LCNS_NO.
-- 결과 코드: INFO-000 정상, INFO-200 데이터 없음(정상 종료로 처리), 그 외 INFO-3xx/5xx/ERROR-* 는 Step 실패 + 메시지 저장.
-- 값 품질: MNFDT·DISTBTMLMT에 "데이터없음", "미표시" 등 비정형 값 존재 → 원문 보관 + 파싱 가능한 경우만 날짜 사용.
-- JSON 래퍼 구조(총 건수·RESULT 위치)는 공식 페이지에 없음 → ③에서 실제 응답으로 확인 후 확정.
-- 인증키 미발급 시: 저장소 `fixtures/i0490/*.json`(샘플 키 응답 또는 수기 작성)으로 대체하고 "미검증" 표시.
+- 선택 파라미터: `CRET_DTM`(등록일), `PRDLST_REPORT_NO`, `CHNG_DT`(해당일 이후 변경분). 날짜는 `YYYYMMDD`만 허용(`2026-12-09`는 ERROR-302).
+- 제약: 1회 최대 1,000건(ERROR-336), 증분 파라미터 없으면 시간당 100회(INFO-320), 06~19시 300회(ERROR-503), 당일 변경분은 19시 이후(INFO-700, 실호출 확인), 증분 조회는 7일 이내(ERROR-303, 실호출 확인). 메타 "호출제한 2000"의 기준 단위는 미확인.
+- 응답 래퍼(실호출 확인): `{"I0490": {"total_count": "<문자열>", "row": [...], "RESULT": {"MSG": "...", "CODE": "INFO-000"}}}`
+  - `total_count`는 문자열. 오류 시 `""`(INFO-100) 또는 `"0"`.
+  - **오류·데이터 없음 응답에는 `row` 키가 없다**(빈 배열 아님). 변환 클래스는 `row` 부재를 0건으로 처리한다.
+  - HTTP 상태는 오류여도 200. 성공 판단은 `RESULT.CODE`로만 한다.
+- 응답 필드: PRDTNM, RTRVLPRVNS, BSSHNM, ADDR, TELNO, BRCDNO, FRMLCUNIT, MNFDT, RTRVLPLANDOC_RTRVLMTHD, DISTBTMLMT, PRDLST_TYPE, IMG_FILE_PATH, PRDLST_CD, CRET_DTM, RTRVLDSUSE_SEQ(자연키), PRDLST_REPORT_NO, RTRVL_GRDCD_NM, PRDLST_CD_NM, LCNS_NO. 모두 문자열.
+- 결과 코드: INFO-000 정상, INFO-200 데이터 없음(정상 종료로 처리), 그 외 INFO-1xx/3xx/4xx/5xx/6xx/700, ERROR-* 는 Step 실패 + 메시지 저장. INFO-700은 19:30 실행에서는 나오지 않아야 하므로 나오면 스케줄 이상으로 본다.
+- 값 품질(실호출 확인):
+  - 빈 값은 `null`이 아니라 `""` (BRCDNO, PRDLST_REPORT_NO, TELNO, LCNS_NO, RTRVLPLANDOC_RTRVLMTHD 등). 규칙 매칭(§7.4 ①②)은 빈 문자열을 "식별자 없음"으로 처리한다.
+  - `CRET_DTM`: `yyyy-MM-dd HH:mm:ss.SSSSSS`(마이크로초 6자리).
+  - `IMG_FILE_PATH`: URL 여러 개를 `", "`로 이어 붙인 문자열.
+  - `MNFDT`·`DISTBTMLMT`: `데이터없음`, `(제조일자) 2025.12.12. ~ 2026.12.09.`(기간), `(제조일자)2026-03-12~2026-09-22`, `소비기한 2027. 5. 21.`, `(소비기한) 2027-11-18`, `(소비기한) 제조일로부터 1년`(상대 기간) 등 형식이 제각각 → 원문 보관 + 변환 클래스에서 정규식으로 파싱 가능한 경우만 날짜(시작~끝) 사용. 상대 기간·파싱 실패는 날짜 없음으로 두고 F05-05에서 전체 LOT 후보 제시.
+- fixture: `fixtures/i0490/` (정상 2, 결과 코드별 5, 실제 응답). 파일 목록과 미검증 항목은 `fixtures/i0490/README.md`.
+- 미검증: 샘플 키는 `startIdx/endIdx`를 무시하고 항상 5건을 준다 → 페이지 루프·ERROR-336·실제 `total_count`는 인증키 발급 후 확인.
 
 ---
 
@@ -596,7 +604,14 @@ erDiagram
 - **AI-MATCH (F06-02)** 입력: 공고 요약 + 원문 핵심 필드. Tool: `searchProducts(keyword)`, `searchMaterials(keyword, supplierName)`, `getPurchaseHistory(itemCode)`. 출력 JSON: `{ "candidates":[{"itemCode":"", "confidence":0.0~1.0, "evidence":"Tool 결과 인용"}], "noMatchReason": null }` (최대 5개). 서버 검증: itemCode ∈ Tool 결과, confidence 범위, 실패 시 1회 재요청 후 AI_FAILED.
 - **AI-IMPACT (F06-03, SHOULD)**: Tool 연쇄 `getLots(itemCode)` → `getInventory(lotIds)` → `getDeliveries(lotIds)`, 최종 응답은 Tool 결과 수치만 인용.
 - 공통: temperature 0~0.2, 타임아웃 30s, 응답 JSON 스키마 검증(BeanOutputConverter), 모든 호출 `ai_call_log` 기록, 비활성 플래그 `safeoo.ai.enabled=false` 시 수동 경로만.
-- 모델·제공자: Spring AI OpenAI 호환 스타터, 모델명·base-url 설정값. **키 제공 경로(개인 키 / 공용 게이트웨이) 검증 필요.**
+- 모델·제공자(③ 확인, 2026-12-11): SSAFY GMS(OpenAI 호환 게이트웨이). base-url `https://gms.ssafy.io/gmsapi/api.openai.com/v1`, 키는 팀원 개인 GMS 키를 `.env`로 주입. 기본 모델 `gpt-4.1-mini`(대체 `gpt-4o-mini`). 확인한 기능: Chat Completions, `response_format: json_schema`(strict), Tool Calling(`tools`/`tool_calls`).
+- 측정(③ 스모크, gpt-4.1-mini, 실제 공고 5건): AI-SUM 스키마 통과 5/5, 지연 2.7~3.2s, 1건당 입력 약 470·출력 약 100 토큰. Tool Calling 1회 1.4s. 결과: `docs/ai/eval/2026-12-11_ai-sum_v0_smoke.json`.
+- 프롬프트·스키마 v0: `docs/ai/prompts/ai-sum_v0.st`, `ai-match_v0.st`, `docs/ai/schemas/*.schema.json`. ⑤ 환경 구축 후 `src/main/resources/prompts/`로 옮긴다.
+- v0 스모크에서 나온 개선점(v1 반영 예정):
+  - 요약에 원문에 없는 해석이 섞임(소비기한을 "~까지 회수된다"로 서술) → 프롬프트에 "소비기한·제조일은 요약에 넣지 않는다" 추가.
+  - `severityHint`는 회수등급(RTRVL_GRDCD_NM 1~3등급)으로 결정된다 → AI 출력에서 빼고 백엔드가 등급으로 계산하는 안을 검토.
+  - `keyIdentifiers.mfgDate`·`expiry`는 원문 문자열이며 날짜가 아니다 → LOT 선택(F05-05)은 AI 값이 아니라 §8.5 변환 클래스의 파싱 결과를 쓴다.
+  - "무신고 소분판매"처럼 영업·신고 위반 사유가 `기타`로 분류됨 → 위해 유형에 `영업·신고 위반` 추가 여부 결정 필요.
 
 ### 10.5 PDF 계약
 - 템플릿: HTML(문자열 템플릿) → Jsoup으로 XHTML 정규화 → Openhtmltopdf 렌더링, 한글 폰트(Nanum Gothic, OFL) 임베드.
@@ -790,7 +805,7 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 | DEC-007 | 파일 전달·멱등 | 공유 디렉터리, `.tmp→rename→.done`, 파일명+sha256 파일 멱등, (site, txn_id) 거래 멱등, 파일당 JobInstance | 배치 재시작·중복 방지 단순화 | 설계 결정 | 다중 서버 배포 시 SFTP/오브젝트 스토리지 검토 |
 | DEC-008 | AI 적용 범위 | 공고 요약(배치) + 후보 매칭(Tool Calling) 필수, 영향 분석 선택. AI는 읽기 전용, 사람 승인 | AI 필수 요건(R-09), 회수 판단의 책임은 사람에게 | 설계 결정 | AI 평가 지표 미달 시 규칙 매칭 강화·프롬프트 개선 |
 | DEC-009 | 데이터 규모 | 기본 100만 행/1년, 품목 400+600, 부하 500만 | 노트북 환경·2주 | 설계 결정 | Baseline이 목표의 2배 이상 여유면 규모 상향 |
-| DEC-010 | LLM 제공자 | Spring AI OpenAI 호환 스타터, 모델 설정값 | OpenAI 호환 API가 가장 널리 지원됨, 벤더 비종속 | 가정·검증 필요 | 키·게이트웨이 확인(③) |
+| DEC-010 | LLM 제공자 | Spring AI OpenAI 호환 스타터 + SSAFY GMS 게이트웨이, 기본 모델 `gpt-4.1-mini` | OpenAI 호환 API가 가장 널리 지원됨, 벤더 비종속. ③에서 GMS로 JSON 스키마·Tool Calling 동작 확인 | 확정(실호출)·비용 한도 미확인 | GMS 사용량 한도 확인 후 호출량 조정, 평가 지표 미달 시 상위 모델 비교 |
 | DEC-011 | 권한 | 3역할 RBAC, 사용자 관리는 seed | 범위 축소 | 설계 결정 | 사용자 관리 요구 시 F08-03 |
 | DEC-012 | 거래 유형·재고 정책 | §7.1 8종, 음수 불허·격리, 정정=상쇄 거래 | 정합성 단순화 | 설계 결정 | 실사 조정 필요 시 ADJUST 추가 |
 | DEC-013 | 대용량 테이블 FK | 물리 FK 미사용, 검증 SQL로 정합성 확인 | 적재 성능 | 설계 결정 | 측정 결과 FK 영향 미미하면 추가 |
@@ -802,8 +817,8 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 
 ### 14.2 미확인·검증 필요 항목
 1. 최종 발표·제출 일자, 제출 형식 (R-13)
-2. I0490 인증키 발급 여부, 실제 JSON 래퍼 구조, 호출 제한 2000의 단위
-3. LLM API 키 제공 경로·모델·비용 한도
+2. I0490 인증키 발급 여부, 호출 제한 2000의 단위, 실제 키로 페이지 루프·`total_count` 확인 (JSON 래퍼 구조는 2026-12-11 확인, §8.5)
+3. LLM 비용·사용량 한도 (키 경로·모델은 2026-12-11 확인: SSAFY GMS, §10.4)
 4. 팀원 이름·실제 역할·가용 시간
 5. 발표 평가 기준 상세
 
@@ -813,3 +828,4 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 | v0.1 | 2026-12-10 | 최초 작성(Claude Code 초안). 참고자료 확인, 팀 확인 4건 반영 |
 | v0.2 | 2026-12-11 | §13 역할·WBS·마일스톤을 `docs/TEAM_PLAN.md` 기준(작업 ⓪~⑮, 안정성 3축)으로 교체, DEC-018 추가, 없는 파생 문서(WBS.md·GANTT.md) 언급과 옛 WBS 번호 참조 갱신 |
 | v0.3 | 2026-12-11 | 포트폴리오용 정리: §0 참고자료 확인 결과 삭제, §2 요구사항 대응표를 필수 요건 표로 압축(R-01~R-14 유지), 외부 과제 문서 참조를 프로젝트 관점 표현으로 정리, 상태 표기에서 작성 도구·개인 표현 제거, 별도 WBS·간트 문서 계획 폐기(`docs/TEAM_PLAN.md`가 대신함) |
+| v0.4 | 2026-12-11 | ③ 외부 API·AI 검증: §8.5 I0490 응답 래퍼·결과 코드·값 형식 실호출 확인 반영, fixture 추가. §10.4 LLM 제공자(SSAFY GMS)·모델·측정값·프롬프트 v0 위치·개선점 추가. DEC-010 갱신, §14.2 2·3 갱신 |
