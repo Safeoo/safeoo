@@ -1,0 +1,23 @@
+{
+  "$comment": "AI-MATCH (F06-02) 출력 스키마 v0 초안. Tool이 없는 상태라 출력 검증은 아직 안 함(Tool 호출 자체는 2026-12-11 GMS에서 확인). 서버 검증: itemCode ∈ Tool 결과, confidence 범위, 최대 5개. PROJECT_SPEC §10.4",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["candidates", "noMatchReason"],
+  "properties": {
+    "candidates": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["itemCode", "confidence", "evidence"],
+        "properties": {
+          "itemCode": { "type": "string" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "noMatchReason": { "type": ["string", "null"] }
+  }
+}

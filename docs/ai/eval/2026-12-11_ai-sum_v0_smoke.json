@@ -1,0 +1,154 @@
+[
+ {
+  "seq": "3000238597",
+  "input": {
+   "PRDTNM": "양념돼지갈비",
+   "RTRVLPRVNS": "알레르기 유발 물질(돼지고기, 쇠고기, 대두, 밀, 우유, 토마토) 표시 미표기",
+   "BSSHNM": "태광푸드",
+   "PRDLST_TYPE": "즉석판매제조가공업 제조식품",
+   "MNFDT": "(제조일자) 2025.12.12. ~ 2026.12.09.",
+   "DISTBTMLMT": "(소비기한) 제조일로부터 1년",
+   "RTRVL_GRDCD_NM": "1등급"
+  },
+  "output": {
+   "summary": "태광푸드의 양념돼지갈비가 알레르기 유발 물질(돼지고기, 쇠고기, 대두, 밀, 우유, 토마토) 표시 미표기로 인해 회수된다.",
+   "hazardType": "표시기준",
+   "keyIdentifiers": {
+    "productName": "양념돼지갈비",
+    "manufacturer": "태광푸드",
+    "mfgDate": "2025.12.12. ~ 2026.12.09.",
+    "expiry": "제조일로부터 1년"
+   },
+   "severityHint": "높음"
+  },
+  "latency_s": 3.24,
+  "usage": {
+   "prompt_tokens": 508,
+   "completion_tokens": 121
+  }
+ },
+ {
+  "seq": "3000238495",
+  "input": {
+   "PRDTNM": "에이밸런스",
+   "RTRVLPRVNS": "기준 규격 초과",
+   "BSSHNM": "포항바이오파크",
+   "PRDLST_TYPE": "건강기능식품",
+   "MNFDT": "데이터없음",
+   "DISTBTMLMT": "소비기한 2027. 5. 21.",
+   "RTRVL_GRDCD_NM": "3등급"
+  },
+  "output": {
+   "summary": "포항바이오파크의 건강기능식품 '에이밸런스'가 기준 규격 초과로 인해 소비기한 2027년 5월 21일까지 회수된다.",
+   "hazardType": "기타",
+   "keyIdentifiers": {
+    "productName": "에이밸런스",
+    "manufacturer": "포항바이오파크",
+    "mfgDate": null,
+    "expiry": "2027. 5. 21."
+   },
+   "severityHint": "낮음"
+  },
+  "latency_s": 2.8,
+  "usage": {
+   "prompt_tokens": 461,
+   "completion_tokens": 104
+  }
+ },
+ {
+  "seq": "3000238380",
+  "input": {
+   "PRDTNM": "묵은지 김치찌개",
+   "RTRVLPRVNS": "대장균 기준 규격 부적합",
+   "BSSHNM": "(주)오색만찬 푸드랩",
+   "PRDLST_TYPE": "가공식품",
+   "MNFDT": "데이터없음",
+   "DISTBTMLMT": "(소비기한) 2027-11-18",
+   "RTRVL_GRDCD_NM": "3등급"
+  },
+  "output": {
+   "summary": "(주)오색만찬 푸드랩의 묵은지 김치찌개가 대장균 기준 규격 부적합으로 회수된다.",
+   "hazardType": "미생물",
+   "keyIdentifiers": {
+    "productName": "묵은지 김치찌개",
+    "manufacturer": "(주)오색만찬 푸드랩",
+    "mfgDate": null,
+    "expiry": "2027-11-18"
+   },
+   "severityHint": "낮음"
+  },
+  "latency_s": 3.05,
+  "usage": {
+   "prompt_tokens": 466,
+   "completion_tokens": 98
+  }
+ },
+ {
+  "seq": "3000238270",
+  "input": {
+   "PRDTNM": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+   "RTRVLPRVNS": "무신고 소분판매",
+   "BSSHNM": "조이글로벌",
+   "PRDLST_TYPE": "가공식품",
+   "MNFDT": "(제조일자)2026-03-12~2026-09-22",
+   "DISTBTMLMT": "(소비기한) 제조일로부터 36개월",
+   "RTRVL_GRDCD_NM": "1등급"
+  },
+  "output": {
+   "summary": "조이글로벌의 냉동 브로콜리믹스가 무신고 소분판매로 인해 회수된다.",
+   "hazardType": "기타",
+   "keyIdentifiers": {
+    "productName": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+    "manufacturer": "조이글로벌",
+    "mfgDate": "2026-03-12~2026-09-22",
+    "expiry": "제조일로부터 36개월"
+   },
+   "severityHint": "높음"
+  },
+  "latency_s": 2.68,
+  "usage": {
+   "prompt_tokens": 478,
+   "completion_tokens": 104
+  }
+ },
+ {
+  "seq": "3000238196",
+  "input": {
+   "PRDTNM": "마루터 목장 플레인 요거트",
+   "RTRVLPRVNS": "대장균군 기준 규격 부적합",
+   "BSSHNM": "마루터 치즈",
+   "PRDLST_TYPE": "축산물",
+   "MNFDT": "데이터없음",
+   "DISTBTMLMT": "(소비기한) 2026-12-25",
+   "RTRVL_GRDCD_NM": "3등급"
+  },
+  "output": {
+   "summary": "마루터 치즈의 마루터 목장 플레인 요거트가 대장균군 기준 규격 부적합으로 인해 회수된다.",
+   "hazardType": "미생물",
+   "keyIdentifiers": {
+    "productName": "마루터 목장 플레인 요거트",
+    "manufacturer": "마루터 치즈",
+    "mfgDate": null,
+    "expiry": "2026-12-25"
+   },
+   "severityHint": "낮음"
+  },
+  "latency_s": 2.96,
+  "usage": {
+   "prompt_tokens": 464,
+   "completion_tokens": 94
+  }
+ },
+ {
+  "tool_probe": {
+   "finish_reason": "tool_calls",
+   "tool_calls": [
+    {
+     "name": "searchProducts",
+     "arguments": "{\"keyword\":\"묵은지 김치찌개\"}"
+    }
+   ],
+   "latency_s": 1.39
+  }
+ }
+]
