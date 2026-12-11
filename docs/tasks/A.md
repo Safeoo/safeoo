@@ -4,7 +4,7 @@
 > 안정성 축: **처리 안정성** (처리가 멈추지 않고, 제때, 끝까지 도는가)
 
 ## 현재 작업
-1. ⓪ Git 저장소·문서 구조·`CLAUDE.md` 초안 — 완료 (12-11)
+1. ⓪ Git 저장소·문서 구조·`AGENTS.md` 초안 — 완료 (12-11)
 2. ① 데이터 설계 (12-11 오후) — 명세 §7.1·§8.2 확정안과 `docs/samples/` 작성 완료, PR 검수 대기
 
 ## 참고할 명세
@@ -24,9 +24,9 @@
 ## 구현 범위
 
 ### ⓪ 저장소·문서 구조
-- `CLAUDE.md`, `docs/CONVENTIONS.md`, PR 템플릿, `.gitignore`·`.gitattributes`·`.env.example`, `README.md`
+- `AGENTS.md`, `docs/CONVENTIONS.md`, PR 템플릿, `.gitignore`·`.gitattributes`·`.env.example`, `README.md`
 - `docs/tasks/A·B·C.md`, `docs/logs/A·B·C.md`
-- GitHub Private 저장소 생성, 최초 커밋을 `main`에 직접 push(이번 한 번만), `dev` 생성, `CLAUDE.md` 부록의 설정 적용, B·C 초대
+- GitHub Private 저장소 생성, 최초 커밋을 `main`에 직접 push(이번 한 번만), `dev` 생성, `AGENTS.md` 부록의 설정 적용, B·C 초대
 
 ### ① 데이터 설계 (명세 초안을 처음부터 다시 만들지 않는다. 불일치·누락을 찾아 확정한다)
 - CSV 컬럼·자료형·필수 여부 (거래 유형별 조건부 필수 포함)
@@ -36,7 +36,7 @@
 - 파일 전달 규칙 (`.tmp` → rename → `.done`, `.done` 내용, 경로·파일명·seq)
 
 ## 완료 기준
-- ⓪: 저장소에 문서·`CLAUDE.md` 초안·tasks/logs 파일이 있고, B·C가 받아서 ①②③ 브랜치를 만들 수 있다
+- ⓪: 저장소에 문서·`AGENTS.md` 초안·tasks/logs 파일이 있고, B·C가 받아서 ①②③ 브랜치를 만들 수 있다
 - ①: `PROJECT_SPEC.md` §8.2(필요하면 §7.1) 갱신 PR 생성 (12-11 하루 끝), 샘플 CSV, 데이터 규칙 검증 완료
 - ①: 검수 B·C (공통 영역: 2명 승인), 12-14 오전 교차 검수 후 merge
 
@@ -47,6 +47,6 @@
 - 검증 시나리오: `PROJECT_SPEC.md` §12.3 중 동일 파일 재전달, 동일 거래 ID(같은/다른 내용), seq 누락, 잘못된 값, `.done` 누락.
 
 ## 다음 작업
-- ⑤ 프로젝트 환경 구축 (12-14): Spring Boot·Docker MySQL, `CLAUDE.md` §7 실행 방법·빌드·테스트 명령 채우기
+- ⑤ 프로젝트 환경 구축 (12-14): Spring Boot·Docker MySQL, `AGENTS.md` §7 실행 방법·빌드·테스트 명령 채우기
 - ⑦ 샘플 CSV·테스트용 마스터 데이터 (12-14, 선행 ①)
 - 그다음: ⑨ 3-1 기본 Batch 적재 (12-15, 선행 ⑤⑥⑦)

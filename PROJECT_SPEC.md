@@ -724,12 +724,12 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 
 | 작업 | STEP | 주담당 | 선행 | 일자 | 완료 조건 및 산출물 |
 |---|---|---|---|---|---|
-| ⓪ Git 저장소·문서 구조·`CLAUDE.md` 초안 | 1 | A | - | 12-11(금) | 저장소에 문서·`CLAUDE.md`·`docs/CONVENTIONS.md`·tasks/logs 파일 |
+| ⓪ Git 저장소·문서 구조·`AGENTS.md` 초안 | 1 | A | - | 12-11(금) | 저장소에 문서·`AGENTS.md`·`docs/CONVENTIONS.md`·tasks/logs 파일 |
 | ① 데이터 설계 | 1 | A | 명세, ⓪ | 12-11(금) | §7.1·§8.2 확정 PR, 샘플 CSV |
 | ② UI/UX 기본 설계 + 공통 API 규칙 | 1 | B | 명세, ⓪ | 12-11(금) | §9·§10 확정 PR |
 | ③ 외부 API·AI 검증 | 1 | C | 명세, ⓪ | 12-11(금) | §8.5·§10.4 확정 PR, I0490 응답 확인 또는 fixture, LLM 호출 확인, 인증키 신청 |
 | ④ ERD·DB 스키마 설계 | 1 | B | ①②③ | 12-14(월) | ERD·DDL·테이블 명세 확정 |
-| ⑤ 프로젝트 환경 구축 | 2 | A | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–MySQL 연결, `.env.example`, `CLAUDE.md` 실행 방법 |
+| ⑤ 프로젝트 환경 구축 | 2 | A | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–MySQL 연결, `.env.example`, `AGENTS.md` 실행 방법 |
 | ⑥ 공통 DB 구축(Flyway) | 2 | B | ④⑤ | 12-14(월) | Flyway로 공통 테이블 생성 |
 | ⑦ 샘플 데이터 생성 | 2 | A | ① | 12-14(월) | 샘플 CSV·테스트용 마스터 데이터 |
 | ⑧ 공통 UI 구현 | 2 | A | ②⑤ | 12-16(수) | 공통 레이아웃·fetch 래퍼 |
