@@ -438,54 +438,95 @@ CREATE TABLE ingest_error (error_id BIGINT PRIMARY KEY AUTO_INCREMENT, file_id B
   error_code VARCHAR(30), message VARCHAR(500), status ENUM('OPEN','REPROCESSED','IGNORED') DEFAULT 'OPEN', INDEX ix_err(file_id, status));
 CREATE TABLE site_feed_status (site_id INT PRIMARY KEY, last_file_at DATETIME, last_txn_at DATETIME, last_seq INT, missing_seq VARCHAR(200), status VARCHAR(10));
 
--- 공고·AI·회수
+-- 사용자·공고·AI·회수
+CREATE TABLE app_user (user_id INT PRIMARY KEY AUTO_INCREMENT, username VARCHAR(50) UNIQUE, password_hash VARCHAR(100), role VARCHAR(30), name VARCHAR(50), active BOOL NOT NULL DEFAULT TRUE);
 CREATE TABLE recall_notice (notice_id BIGINT PRIMARY KEY AUTO_INCREMENT, rtrvldsuse_seq VARCHAR(20) UNIQUE NOT NULL,
   prdtnm VARCHAR(300), rtrvlprvns TEXT, bsshnm VARCHAR(200), brcdno VARCHAR(50), prdlst_report_no VARCHAR(50),
   mnfdt VARCHAR(50), distbtmlmt VARCHAR(100), prdlst_type VARCHAR(100), rtrvl_grdcd_nm VARCHAR(30), cret_dtm DATETIME,
   raw_json JSON, content_hash CHAR(64), first_seen_at DATETIME, last_changed_at DATETIME,
   ai_summary JSON, ai_status VARCHAR(20), ai_retry INT DEFAULT 0, match_status VARCHAR(20), INDEX ix_notice_cret(cret_dtm));
-CREATE TABLE match_candidate (candidate_id BIGINT PRIMARY KEY AUTO_INCREMENT, notice_id BIGINT, item_id INT,
+CREATE TABLE match_candidate (candidate_id BIGINT PRIMARY KEY AUTO_INCREMENT, notice_id BIGINT NOT NULL, item_id INT NOT NULL,
   method ENUM('RULE_BARCODE','RULE_REPORT_NO','AI','MANUAL'), confidence DECIMAL(4,3), evidence TEXT,
   status ENUM('PENDING','ACCEPTED','REJECTED') DEFAULT 'PENDING', reviewed_by INT, reviewed_at DATETIME, review_comment VARCHAR(500),
-  UNIQUE KEY uk_cand(notice_id, item_id));
-CREATE TABLE recall_case (case_id BIGINT PRIMARY KEY AUTO_INCREMENT, notice_id BIGINT, status VARCHAR(20), created_by INT, created_at DATETIME, closed_at DATETIME, note TEXT);
-CREATE TABLE recall_case_lot (case_id BIGINT, lot_id BIGINT, source_candidate_id BIGINT, selected BOOL, PRIMARY KEY(case_id, lot_id));
-CREATE TABLE recall_case_target (target_id BIGINT PRIMARY KEY AUTO_INCREMENT, case_id BIGINT, target_type ENUM('SITE','CUSTOMER'),
-  target_code VARCHAR(10), lot_id BIGINT, shipped_qty DECIMAL(15,3), confirmed_returned_qty DECIMAL(15,3), status VARCHAR(20));
-CREATE TABLE block_request (request_id BIGINT PRIMARY KEY AUTO_INCREMENT, case_id BIGINT, site_id INT, lot_id BIGINT, status VARCHAR(10),
-  requested_at DATETIME, sent_at DATETIME, acked_at DATETIME, message VARCHAR(500));
+  UNIQUE KEY uk_cand(notice_id, item_id),
+  FOREIGN KEY (notice_id) REFERENCES recall_notice(notice_id) ON DELETE RESTRICT,
+  FOREIGN KEY (item_id) REFERENCES item(item_id) ON DELETE RESTRICT,
+  FOREIGN KEY (reviewed_by) REFERENCES app_user(user_id) ON DELETE RESTRICT);
+CREATE TABLE recall_case (case_id BIGINT PRIMARY KEY AUTO_INCREMENT, notice_id BIGINT NOT NULL, status VARCHAR(20), created_by INT NOT NULL, created_at DATETIME, closed_at DATETIME, note TEXT,
+  FOREIGN KEY (notice_id) REFERENCES recall_notice(notice_id) ON DELETE RESTRICT,
+  FOREIGN KEY (created_by) REFERENCES app_user(user_id) ON DELETE RESTRICT);
+CREATE TABLE recall_case_lot (case_id BIGINT NOT NULL, lot_id BIGINT NOT NULL, source_candidate_id BIGINT, selected BOOL, PRIMARY KEY(case_id, lot_id),
+  FOREIGN KEY (case_id) REFERENCES recall_case(case_id) ON DELETE RESTRICT,
+  FOREIGN KEY (lot_id) REFERENCES lot(lot_id) ON DELETE RESTRICT,
+  FOREIGN KEY (source_candidate_id) REFERENCES match_candidate(candidate_id) ON DELETE RESTRICT);
+CREATE TABLE recall_case_target (target_id BIGINT PRIMARY KEY AUTO_INCREMENT, case_id BIGINT NOT NULL, target_type ENUM('SITE','CUSTOMER'),
+  target_code VARCHAR(10), lot_id BIGINT NOT NULL, shipped_qty DECIMAL(15,3), confirmed_returned_qty DECIMAL(15,3), status VARCHAR(20),
+  FOREIGN KEY (case_id) REFERENCES recall_case(case_id) ON DELETE RESTRICT,
+  FOREIGN KEY (lot_id) REFERENCES lot(lot_id) ON DELETE RESTRICT);
+CREATE TABLE block_request (request_id BIGINT PRIMARY KEY AUTO_INCREMENT, case_id BIGINT NOT NULL, site_id INT NOT NULL, lot_id BIGINT NOT NULL, status VARCHAR(10),
+  requested_at DATETIME, sent_at DATETIME, acked_at DATETIME, message VARCHAR(500),
+  FOREIGN KEY (case_id) REFERENCES recall_case(case_id) ON DELETE RESTRICT,
+  FOREIGN KEY (site_id) REFERENCES site(site_id) ON DELETE RESTRICT,
+  FOREIGN KEY (lot_id) REFERENCES lot(lot_id) ON DELETE RESTRICT);
 CREATE TABLE ai_call_log (log_id BIGINT PRIMARY KEY AUTO_INCREMENT, purpose VARCHAR(30), prompt_id VARCHAR(50), prompt_version VARCHAR(10),
   model VARCHAR(50), ref_type VARCHAR(20), ref_id BIGINT, request_json JSON, response_json JSON, tool_calls JSON,
   latency_ms INT, status VARCHAR(10), error VARCHAR(500), created_at DATETIME, INDEX ix_ai_ref(ref_type, ref_id));
 CREATE TABLE report (report_id BIGINT PRIMARY KEY AUTO_INCREMENT, report_type VARCHAR(30), report_date DATE, file_path VARCHAR(300),
   status VARCHAR(10), job_execution_id BIGINT, created_at DATETIME, UNIQUE KEY uk_report(report_type, report_date));
-CREATE TABLE app_user (user_id INT PRIMARY KEY AUTO_INCREMENT, username VARCHAR(50) UNIQUE, password_hash VARCHAR(100), role VARCHAR(30), name VARCHAR(50));
 -- + Spring Batch 메타 테이블(BATCH_*) 표준 스키마
 ```
 
-> FK는 문서상 관계로만 표기하고 대량 적재 성능을 위해 `inventory_txn` 등 대용량 테이블에는 물리 FK를 두지 않는다(DEC-013, 검증 SQL로 대체).
+**식별 키와 적재 검증**
+
+- `transfer`는 출고 번호 한 건에 LOT 하나를 연결한다. 중복 거래를 제거한 후 같은 `shipment_no`의 OUT·IN에서 LOT과 출발·도착 사업장이 일치하는지 확인한다. 같은 방향의 별도 거래나 관계 불일치는 계약 위반으로 격리한다. 한쪽 거래만 도착하면 §7.2에 따라 대기 상태로 저장한다.
+- LOT 식별은 `(item_id, lot_no)`로 유지한다. LOT 번호의 품목 접두어를 CSV의 품목 코드와 비교하고, 품목·제조일별 신규 순번은 사업장 간에 중복되지 않게 발급한다. 이동 시 같은 LOT을 참조하고 잔량은 `(site_id, lot_id)`로 나눈다.
+- DEC-013을 적용해 거래의 사업장·LOT·원본 파일·유형별 상대방·원 납품, 잔량의 사업장·LOT·최종 거래, 생산 계보와 이동의 사업장·LOT 관계는 논리 참조로 관리한다. 파일과 거래의 사업장이 일치해야 하며, 반품은 원 납품의 LOT·납품처를 확인한다. 참조 오류 행은 잔량 반영 전에 격리한다. 거래 저장과 잔량 갱신은 같은 트랜잭션에서 처리한다. 생산 계보는 같은 사업장·생산번호의 입출력 거래로 계산한다.
+
+**FK와 삭제 정책**
+
+- 회수·후보의 물리 FK는 DDL에 명시한 관계에 적용하고 모두 `ON DELETE RESTRICT`로 설정한다. 연쇄 삭제 없이 공고·품목·사용자·LOT·회수 및 차단 이력을 보존한다. 계정은 `active`로 비활성화하고, 회수 대상 LOT 제외는 `selected`로, 회수 완료는 상태·종료 시각으로 기록한다.
+- 회수 LOT의 선정 후보는 연결할 때 같은 공고에 속한 `ACCEPTED` 후보인지 확인한다. 회수 대상의 LOT이 해당 회수 건에 속하고, 차단 요청의 사업장·LOT이 회수 범위에 포함되는지 저장 시 검증한다. 미검토 후보의 검토자와 후보가 없는 LOT의 `source_candidate_id`는 `NULL`을 허용한다.
+- `recall_case_target.target_code`는 `target_type`별 사업장·납품처 마스터를 확인한다. 보고서의 실행 ID와 AI 호출 로그의 유형·대상 ID는 저장 시 확인하는 논리 참조다. 보고서와 호출 로그는 별도 보존 정책을 적용한다. 검증 SQL은 §12.2를 따른다.
 
 ### 8.4 ERD (요약)
 
+관계 라벨의 `FK`는 물리 FK, `논리`는 적재·저장 검증과 검증 SQL로 관리하는 관계다.
+
 ```mermaid
 erDiagram
-    SITE ||--o{ INVENTORY_TXN : "발생"
-    ITEM ||--o{ LOT : "생산/입고"
-    LOT ||--o{ INVENTORY_TXN : "변동"
-    SITE ||--o{ INVENTORY_BALANCE : ""
-    LOT ||--o{ INVENTORY_BALANCE : ""
-    LOT ||--o{ LOT_GENEALOGY : "완제품 LOT"
-    LOT ||--o{ TRANSFER : ""
-    INGEST_FILE ||--o{ INVENTORY_TXN : "적재"
-    INGEST_FILE ||--o{ INGEST_ERROR : ""
-    RECALL_NOTICE ||--o{ MATCH_CANDIDATE : ""
-    ITEM ||--o{ MATCH_CANDIDATE : ""
-    RECALL_NOTICE ||--o{ RECALL_CASE : ""
-    RECALL_CASE ||--o{ RECALL_CASE_LOT : ""
-    RECALL_CASE ||--o{ RECALL_CASE_TARGET : ""
-    RECALL_CASE ||--o{ BLOCK_REQUEST : ""
-    SUPPLIER ||--o{ ITEM : "원재료 공급"
+    SITE ||--o{ INVENTORY_TXN : "논리 사업장"
+    ITEM ||--o{ LOT : "논리 품목"
+    LOT ||--o{ INVENTORY_TXN : "논리 거래 LOT"
+    SITE ||--o{ INVENTORY_BALANCE : "논리 사업장"
+    LOT ||--o{ INVENTORY_BALANCE : "논리 LOT"
+    INVENTORY_TXN o|--o{ INVENTORY_BALANCE : "논리 최종 거래"
+    LOT ||--o{ LOT_GENEALOGY : "논리 완제품 LOT"
+    LOT ||--o{ LOT_GENEALOGY : "논리 원재료 LOT"
+    SITE ||--o{ LOT_GENEALOGY : "논리 생산 사업장"
+    SITE ||--o{ TRANSFER : "논리 출발 및 도착 사업장"
+    LOT ||--o{ TRANSFER : "논리 이동 LOT"
+    INGEST_FILE ||--o{ INVENTORY_TXN : "논리 원본 파일"
+    INGEST_FILE ||--o{ INGEST_ERROR : "논리 오류 파일"
+    RECALL_NOTICE ||--o{ MATCH_CANDIDATE : "FK 공고"
+    ITEM ||--o{ MATCH_CANDIDATE : "FK 후보 품목"
+    APP_USER o|--o{ MATCH_CANDIDATE : "FK 검토자"
+    APP_USER ||--o{ RECALL_CASE : "FK 등록자"
+    RECALL_NOTICE ||--o{ RECALL_CASE : "FK 원천 공고"
+    RECALL_CASE ||--o{ RECALL_CASE_LOT : "FK 회수 건"
+    LOT ||--o{ RECALL_CASE_LOT : "FK 대상 LOT"
+    MATCH_CANDIDATE o|--o{ RECALL_CASE_LOT : "FK 선정 근거"
+    RECALL_CASE ||--o{ RECALL_CASE_TARGET : "FK 회수 건"
+    LOT ||--o{ RECALL_CASE_TARGET : "FK 대상 LOT"
+    SITE o|--o{ RECALL_CASE_TARGET : "논리 SITE 유형"
+    CUSTOMER o|--o{ RECALL_CASE_TARGET : "논리 CUSTOMER 유형"
+    RECALL_CASE ||--o{ BLOCK_REQUEST : "FK 회수 건"
+    SITE ||--o{ BLOCK_REQUEST : "FK 차단 사업장"
+    LOT ||--o{ BLOCK_REQUEST : "FK 차단 LOT"
+    BATCH_JOB_EXECUTION o|--o{ REPORT : "논리 생성 실행"
+    SUPPLIER o|--o{ ITEM : "논리 원재료 공급"
 ```
+
+`transfer.shipment_no`는 이동 한 건의 PK다. `lot`의 유일 키는 `(item_id, lot_no)`이며 사업장별 잔량은 `(site_id, lot_id)`로 식별한다. `ai_call_log.ref_type/ref_id`는 유형별 대상을 가리키는 논리 참조다.
 
 ### 8.5 I0490 외부 데이터 계약 (`확정(공식 자료)` – 페이지 확인 2026-12-10, 실호출 `검증 필요`)
 - URL: `http://openapi.foodsafetykorea.go.kr/api/{keyId}/I0490/json/{startIdx}/{endIdx}[/CHNG_DT=YYYYMMDD]`
@@ -668,15 +709,170 @@ flowchart LR
 | 부하·장애 | NFR-PERF, NFR-REC | 스크립트 + 강제 종료 |
 | AI 평가 | §12.4 | 평가 스크립트 |
 
-### 12.2 정합성 검증 SQL (예)
+### 12.2 정합성 검증 SQL
+
+아래 SQL은 각 결과가 0행이어야 한다. 거래와 파생 상태를 비교할 때는 적재 및 정합성 처리 완료 후 같은 DB 스냅샷에서 실행한다.
+
 ```sql
--- 거래 합계 = 잔량
-SELECT t.site_id, t.lot_id, SUM(t.qty_delta) s, b.qty FROM inventory_txn t
-JOIN inventory_balance b ON b.site_id=t.site_id AND b.lot_id=t.lot_id
-GROUP BY t.site_id, t.lot_id, b.qty HAVING s <> b.qty;   -- 0행이어야 함
--- 음수 재고
-SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
+-- 거래의 부모 참조 및 원본 파일 사업장
+SELECT t.txn_id
+FROM inventory_txn t
+LEFT JOIN site s ON s.site_id = t.site_id
+LEFT JOIN lot l ON l.lot_id = t.lot_id
+LEFT JOIN item i ON i.item_id = l.item_id
+LEFT JOIN ingest_file f ON f.file_id = t.file_id
+WHERE s.site_id IS NULL OR l.lot_id IS NULL OR i.item_id IS NULL
+   OR f.file_id IS NULL OR NOT (f.site_id <=> t.site_id);
+
+-- 상대방 마스터 및 반품의 원 납품
+SELECT t.txn_id
+FROM inventory_txn t
+WHERE (CASE t.txn_type
+           WHEN 'MATERIAL_RECEIPT' THEN 'SUPPLIER'
+           WHEN 'TRANSFER_OUT' THEN 'SITE'
+           WHEN 'TRANSFER_IN' THEN 'SITE'
+           WHEN 'DELIVERY' THEN 'CUSTOMER'
+           WHEN 'RETURN' THEN 'CUSTOMER'
+       END IS NOT NULL AND (t.counterparty_code IS NULL OR NOT (
+           t.counterparty_type <=> CASE t.txn_type
+               WHEN 'MATERIAL_RECEIPT' THEN 'SUPPLIER'
+               WHEN 'TRANSFER_OUT' THEN 'SITE'
+               WHEN 'TRANSFER_IN' THEN 'SITE'
+               ELSE 'CUSTOMER' END)))
+   OR (t.counterparty_code IS NOT NULL AND NOT (
+       (t.counterparty_type <=> 'SITE' AND EXISTS
+           (SELECT 1 FROM site s WHERE s.site_code = t.counterparty_code))
+       OR (t.counterparty_type <=> 'SUPPLIER' AND EXISTS
+           (SELECT 1 FROM supplier s WHERE s.supplier_code = t.counterparty_code))
+       OR (t.counterparty_type <=> 'CUSTOMER' AND EXISTS
+           (SELECT 1 FROM customer c WHERE c.customer_code = t.counterparty_code))))
+   OR (t.txn_type = 'RETURN' AND NOT EXISTS (
+       SELECT 1 FROM inventory_txn d
+       WHERE d.source_txn_id = t.ref_no AND d.txn_type = 'DELIVERY'
+         AND d.lot_id = t.lot_id AND d.counterparty_type = 'CUSTOMER'
+         AND d.counterparty_code = t.counterparty_code));
+
+-- 거래 합계와 잔량 양방향 검사
+WITH totals AS (
+    SELECT site_id, lot_id, SUM(qty_delta) AS qty
+    FROM inventory_txn GROUP BY site_id, lot_id
+)
+SELECT t.site_id, t.lot_id
+FROM totals t LEFT JOIN inventory_balance b USING (site_id, lot_id)
+WHERE b.lot_id IS NULL OR t.qty <> b.qty
+UNION ALL
+SELECT b.site_id, b.lot_id
+FROM inventory_balance b LEFT JOIN totals t USING (site_id, lot_id)
+WHERE t.lot_id IS NULL;
+
+SELECT b.site_id, b.lot_id
+FROM inventory_balance b
+LEFT JOIN site s ON s.site_id = b.site_id
+LEFT JOIN lot l ON l.lot_id = b.lot_id
+LEFT JOIN inventory_txn t ON t.txn_id = b.last_txn_id
+WHERE b.qty < 0 OR s.site_id IS NULL OR l.lot_id IS NULL
+   OR (b.last_txn_id IS NOT NULL
+       AND (t.txn_id IS NULL OR t.site_id <> b.site_id OR t.lot_id <> b.lot_id));
+
+-- 생산 계보와 거래를 양방향 비교한다. 양쪽 거래가 있는 생산 건이 대상이다.
+WITH expected AS (
+    SELECT o.lot_id AS product_lot_id, c.lot_id AS material_lot_id,
+           o.ref_no AS production_no, o.site_id, SUM(c.qty_used) AS qty_used
+    FROM (SELECT DISTINCT site_id, ref_no, lot_id FROM inventory_txn
+          WHERE txn_type = 'PRODUCTION_OUTPUT') o
+    JOIN (SELECT site_id, ref_no, lot_id, SUM(-qty_delta) AS qty_used
+          FROM inventory_txn WHERE txn_type = 'PRODUCTION_CONSUME'
+          GROUP BY site_id, ref_no, lot_id) c
+      ON c.site_id = o.site_id AND c.ref_no = o.ref_no
+    GROUP BY o.lot_id, c.lot_id, o.ref_no, o.site_id
+)
+SELECT e.product_lot_id, e.material_lot_id, e.production_no
+FROM expected e LEFT JOIN lot_genealogy g
+  USING (product_lot_id, material_lot_id, production_no, site_id)
+WHERE g.production_no IS NULL OR NOT (g.qty_used <=> e.qty_used)
+UNION ALL
+SELECT g.product_lot_id, g.material_lot_id, g.production_no
+FROM lot_genealogy g
+LEFT JOIN expected e USING (product_lot_id, material_lot_id, production_no, site_id)
+LEFT JOIN site s ON s.site_id = g.site_id
+LEFT JOIN lot p ON p.lot_id = g.product_lot_id
+LEFT JOIN item pi ON pi.item_id = p.item_id
+LEFT JOIN lot m ON m.lot_id = g.material_lot_id
+LEFT JOIN item mi ON mi.item_id = m.item_id
+WHERE e.production_no IS NULL OR s.site_id IS NULL
+   OR NOT (pi.item_type <=> 'PRODUCT') OR NOT (mi.item_type <=> 'MATERIAL');
+
+-- 이동 거래의 중복 방향, LOT·경로 불일치와 집계 누락
+WITH legs AS (
+    SELECT t.ref_no AS shipment_no, t.lot_id, t.txn_type,
+           CASE WHEN t.txn_type = 'TRANSFER_OUT' THEN t.site_id ELSE peer.site_id END AS from_site_id,
+           CASE WHEN t.txn_type = 'TRANSFER_IN' THEN t.site_id ELSE peer.site_id END AS to_site_id,
+           t.qty_delta, t.occurred_at
+    FROM inventory_txn t
+    LEFT JOIN site peer ON peer.site_code = t.counterparty_code
+    WHERE t.txn_type IN ('TRANSFER_OUT','TRANSFER_IN')
+), expected AS (
+    SELECT shipment_no, MIN(lot_id) AS lot_id, MIN(from_site_id) AS from_site_id,
+           MIN(to_site_id) AS to_site_id, COUNT(*) AS leg_count,
+           COUNT(from_site_id) AS from_count, COUNT(to_site_id) AS to_count,
+           COUNT(DISTINCT lot_id) AS lots, COUNT(DISTINCT from_site_id) AS origins,
+           COUNT(DISTINCT to_site_id) AS destinations,
+           SUM(txn_type = 'TRANSFER_OUT') AS outs, SUM(txn_type = 'TRANSFER_IN') AS ins,
+           MAX(CASE WHEN txn_type = 'TRANSFER_OUT' THEN -qty_delta END) AS qty_out,
+           MAX(CASE WHEN txn_type = 'TRANSFER_IN' THEN qty_delta END) AS qty_in,
+           MAX(CASE WHEN txn_type = 'TRANSFER_OUT' THEN occurred_at END) AS out_at,
+           MAX(CASE WHEN txn_type = 'TRANSFER_IN' THEN occurred_at END) AS in_at
+    FROM legs GROUP BY shipment_no
+)
+SELECT e.shipment_no
+FROM expected e LEFT JOIN transfer t USING (shipment_no)
+WHERE t.shipment_no IS NULL OR e.outs > 1 OR e.ins > 1
+   OR e.from_count <> e.leg_count OR e.to_count <> e.leg_count
+   OR e.lots <> 1 OR e.origins <> 1 OR e.destinations <> 1
+   OR NOT (t.lot_id <=> e.lot_id AND t.from_site_id <=> e.from_site_id
+       AND t.to_site_id <=> e.to_site_id AND t.qty_out <=> e.qty_out
+       AND t.qty_in <=> e.qty_in AND t.out_at <=> e.out_at AND t.in_at <=> e.in_at)
+   OR NOT (t.status <=> CASE
+       WHEN e.outs = 0 THEN 'IN_BEFORE_OUT'
+       WHEN e.ins = 0 AND :reconciled_at > e.out_at + INTERVAL 48 HOUR THEN 'OVERDUE'
+       WHEN e.ins = 0 THEN 'IN_TRANSIT'
+       WHEN e.qty_out = e.qty_in THEN 'RECEIVED'
+       ELSE 'MISMATCH' END)
+UNION ALL
+SELECT t.shipment_no
+FROM transfer t
+LEFT JOIN expected e USING (shipment_no)
+LEFT JOIN lot l ON l.lot_id = t.lot_id
+LEFT JOIN site f ON f.site_id = t.from_site_id
+LEFT JOIN site d ON d.site_id = t.to_site_id
+WHERE e.shipment_no IS NULL OR l.lot_id IS NULL OR f.site_id IS NULL OR d.site_id IS NULL;
+
+-- 회수 업무 조건과 다형 대상의 논리 참조
+SELECT cl.case_id, cl.lot_id
+FROM recall_case_lot cl
+JOIN recall_case rc ON rc.case_id = cl.case_id
+JOIN match_candidate mc ON mc.candidate_id = cl.source_candidate_id
+WHERE mc.notice_id <> rc.notice_id OR NOT (mc.status <=> 'ACCEPTED');
+
+SELECT t.target_id
+FROM recall_case_target t
+LEFT JOIN recall_case_lot cl ON cl.case_id = t.case_id AND cl.lot_id = t.lot_id
+LEFT JOIN site s ON t.target_type = 'SITE' AND s.site_code = t.target_code
+LEFT JOIN customer c ON t.target_type = 'CUSTOMER' AND c.customer_code = t.target_code
+WHERE cl.case_id IS NULL
+   OR (s.site_id IS NULL AND c.customer_id IS NULL);
+
+SELECT b.request_id
+FROM block_request b
+WHERE NOT EXISTS (
+    SELECT 1 FROM recall_case_target t
+    JOIN site s ON s.site_code = t.target_code
+    WHERE t.case_id = b.case_id AND t.lot_id = b.lot_id
+      AND t.target_type = 'SITE' AND s.site_id = b.site_id
+);
 ```
+
+이동 검증의 `:reconciled_at`은 마지막 이동 상태 계산에 사용한 기준 시각을 바인딩한다. `MISMATCH`·`OVERDUE`는 계산 상태와 일치하면 정상 검증 결과다. 보고서 실행 ID와 AI 로그 대상은 생성 시 확인하고, 사후 검증은 해당 대상의 보존 기간이 겹치는 범위에서 수행한다.
 
 ### 12.3 이상 시나리오 기대 결과
 | 시나리오 | 기대 결과 |
