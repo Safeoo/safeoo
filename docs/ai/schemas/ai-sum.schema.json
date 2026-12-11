@@ -1,11 +1,11 @@
 {
-  "$comment": "AI-SUM (F06-01) 출력 스키마 v0. OpenAI 호환 response_format json_schema(strict)로 2026-12-11 GMS gpt-4.1-mini에서 검증. PROJECT_SPEC §10.4",
+  "$comment": "AI-SUM (F06-01) 출력 스키마 v1(위해 유형에 영업·신고 위반 추가). OpenAI 호환 response_format json_schema(strict)로 2026-12-11 GMS gpt-4.1-mini에서 검증. PROJECT_SPEC §10.4",
   "type": "object",
   "additionalProperties": false,
   "required": ["summary", "hazardType", "keyIdentifiers", "severityHint"],
   "properties": {
     "summary": { "type": "string" },
-    "hazardType": { "type": "string", "enum": ["미생물", "이물", "화학", "표시기준", "기타"] },
+    "hazardType": { "type": "string", "enum": ["미생물", "이물", "화학", "표시기준", "영업·신고 위반", "기타"] },
     "keyIdentifiers": {
       "type": "object",
       "additionalProperties": false,
