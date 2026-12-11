@@ -1,0 +1,35 @@
+# 비밀값 (.env.example만 공유)
+.env
+*.key
+application-local.yml
+.claude/settings.local.json
+
+# 런타임 데이터·생성물 (inbox, archive, rejected, outbox, reports, generated 전부. PROJECT_SPEC §11)
+/data/
+
+# 로그
+*.log
+logs/
+# 위 logs/ 패턴이 개발 기록 폴더까지 제외하지 않도록 되살린다
+!docs/logs/
+
+# 빌드 결과
+target/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Python (simulator)
+__pycache__/
+.venv/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 참고 원본 PDF (docs/evidence/ 아래는 제외하지 않는다)
+docs/*.pdf
