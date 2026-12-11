@@ -508,9 +508,9 @@ erDiagram
 | SCR-03 | 재고 조회 | 재고·품질·관리자 | 필터(사업장/품목/LOT), 행 → SCR-06 | 빈 결과 안내, 원천 기준 시각 표시 |
 | SCR-04 | 소비기한 임박 | 재고관리·관리자(읽기 전용) | N일 선택, CSV 다운로드(COULD) | 만료/임박 구분 색 |
 | SCR-05 | 재고 변동·이동 불일치 | 변동: 재고관리 / 불일치: 재고관리·관리자(읽기 전용) | 탭: 변동 이력 / 불일치 목록 | OVERDUE·MISMATCH 배지 |
-| SCR-06 | LOT 추적 | 재고·품질 | LOT 입력 → 역/정추적 트리, 납품처 표 | LOT 없음, 추적 결과 없음 |
+| SCR-06 | LOT·납품 추적 | 재고·품질·관리자(읽기 전용) | LOT 입력 → 역/정추적 트리, 납품처 표 | LOT 없음, 추적 결과 없음 |
 | SCR-07 | 회수 공고 목록·상세 | 품질관리·관리자(읽기 전용) | 상세: 원문·AI 요약·후보 검토·수동 검색·[AI 영향 분석](SHOULD)·[회수 건 등록] | AI_FAILED 경고, 후보 없음, AI 응답 대기 스피너(타임아웃 30s) |
-| SCR-08 | 회수 건 목록·상세 | 품질관리 | LOT 확정, 납품처 회수량 입력, 차단 요청, 상태 변경 | 상태 전이 불가 버튼 비활성, 미확인 수량 표기 |
+| SCR-08 | 회수 건 목록·상세 | 품질관리·관리자(읽기 전용) | LOT 확정, 납품처 회수량 입력, 차단 요청, 상태 변경 | 상태 전이 불가 버튼 비활성, 미확인 수량 표기 |
 | SCR-09 | 보고서 | 품질·관리자 | 일자별 PDF 다운로드 | 생성 실패 표시 |
 | SCR-10 | 운영(배치·파일·오류) | 관리자 | Job 이력, 파일 상태, 오류 행, 수동 실행, 재처리 | 실행 중 버튼 비활성 |
 
@@ -527,6 +527,50 @@ erDiagram
 - 관리자는 임박·불일치·공고 상세를 읽기 전용으로 조회하고 필터를 변경할 수 있다. 공고 후보 검토·수동 추가·AI 분석 요청·회수 건 등록은 품질관리 담당자에게만 제공한다.
 - 카드 건수 아래와 상세 목록 상단의 필터 또는 전체 건수 옆에 실제 `dataAsOf`를 표시한다. 원천이 다르면 각 카드에 해당 원천의 기준 시각을 표시한다.
 - 목록 진입 시 초기 필터를 유지한 채 최신 데이터의 `total`과 `dataAsOf`를 표시한다. 목록 기준 시각이 카드보다 최신이고 건수가 달라졌다면 전체 건수 옆에 `데이터가 갱신되어 카드 12건 → 현재 14건`처럼 안내한다.
+
+### 9.2 역할별 메뉴와 화면 이동
+
+| 역할 | 메뉴 | 주요 흐름 |
+|---|---|---|
+| 재고관리 담당자 | 대시보드, 재고 조회, 소비기한 임박, 재고 변동·이동 불일치(두 탭), LOT·납품 추적 | 재고 조회에서 행 선택 → LOT 추적. 임박·불일치 카드는 각각 임박 목록과 불일치 탭으로 이동. |
+| 품질관리 담당자 | 대시보드, 재고 조회, LOT·납품 추적, 회수 공고, 회수 건, 보고서 | 신규 공고·검토 대기 카드 → 공고 목록 → 공고 상세 → 후보의 LOT 추적 → 같은 후보로 복귀 → 후보 채택 → 회수 건 등록 → 생성된 회수 건 상세. |
+| 시스템 관리자 | 대시보드, 재고 조회, 소비기한 임박, 이동 불일치, LOT·납품 추적, 회수 공고, 회수 건, 보고서, 운영 | 운영에서 Job 이력 → 관련 파일 → 오류 행 → 재처리 결과. 임박·불일치·LOT 추적·공고·회수 건은 읽기 전용. |
+
+세 역할 모두 로그인 성공 후 대시보드로 이동한다. 상세에서 목록으로 복귀하면 이전 필터와 페이지를 복원한다. 로그아웃과 세션 만료 시 로그인 화면으로 이동한다.
+
+### 9.3 기본 와이어프레임
+
+```text
+SCR-01 [Safeoo] [아이디] [비밀번호] [로그인] / 인증 실패 안내
+공통   [Safeoo] [역할별 메뉴] [사용자] [로그아웃]
+SCR-02 [권한별 카드: 건수 / 원천 기준 시각 / 최신성 경고]
+SCR-03 [사업장 / 품목 / LOT / 잔량 0 포함] → [전체 건수 / 기준 시각 / 재고 표 / 페이지]
+SCR-04 [사업장 / 기준일 / N일] → [임박 건수 / 기준 시각 / 임박 표 / 페이지] [만료 표 / 페이지]
+SCR-05 [변동 이력 / 이동 불일치] → [탭별 필터 / 목록 / 페이지]
+SCR-06 [이전 화면 / 품목 / LOT / 추적 방향] → [추적 트리 / LOT 상세] → [납품처 / 기간 / 출고·반품 이력]
+SCR-07 [기간 / 매칭 상태 / 검토 상태 / 공고 목록] → [원문 / AI 요약 / 후보 / LOT 추적]
+       품질관리 전용 [채택 / 기각 / 수동 추가 / AI 영향 분석 / 회수 건 등록]
+SCR-08 [회수 건 목록] → [진행 상태 / 대상 LOT / 사업장 재고 / 납품처 회수량 / 차단 상태]
+       품질관리 전용 [LOT 확정 / 회수량 저장 / 상태 변경 / 차단 요청]
+SCR-09 [조회 기간] → [보고서 일자 / 생성 상태 / 실패 안내 / PDF 다운로드]
+SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
+       [Job 수동 실행] [재처리] 동일 Job 실행 중에는 해당 버튼 비활성
+```
+
+### 9.4 화면별 데이터·필터 및 ④ ERD 인계
+
+| 화면 | 접근 | 필요한 데이터 | 필터와 동작 | ④ ERD 검토 |
+|---|---|---|---|---|
+| SCR-01 로그인 | 공개 | 아이디·비밀번호 입력, 인증 실패 안내 | 성공 → 대시보드 | 사용자명 유일성, 역할, 비밀번호 해시 |
+| SCR-02 대시보드 | 세 역할, 카드별 권한 §9.1 | 카드별 건수·원천 기준 시각·최신성 경고, 사업장별 최종 파일·거래 시각 및 누락 상태 | 카드 → 초기 필터가 적용된 상세 목록 | 사업장과 수신 상태 연결, 원천별 기준 시각 산정 |
+| SCR-03 재고 조회 | 세 역할 | 사업장·품목·LOT·잔량·소비기한, 전체 건수·기준 시각 | 사업장·품목·LOT, 잔량 0 포함, 사업장별·품목별·LOT별 집계. 행 → LOT 추적 | 사업장×LOT 잔량 키, LOT과 품목 관계 |
+| SCR-04 소비기한 임박 | 재고관리·관리자(읽기 전용) | 사업장·품목·LOT·소비기한·잔량, 임박 건수·기준 시각. 만료 목록은 별도 표시 | 사업장·기준일·N일(기본 30일) | 소비기한과 사업장별 잔량 연결 |
+| SCR-05 변동·불일치 | 변동은 재고관리만, 불일치는 재고관리·관리자(읽기 전용) | 변동은 거래 시각·유형·수량·LOT·사업장. 불일치는 이동 번호·출발/도착 사업장·LOT·출고/입고 수량·상태·전체 건수·기준 시각 | 변동은 사업장·LOT·기간. 불일치는 사업장·MISMATCH/OVERDUE. 관리자에게 불일치 탭만 표시 | 거래의 LOT·사업장·시각, 이동 식별 키와 출발/도착 사업장, 사업장 필터의 적용 방향 |
+| SCR-06 LOT·납품 추적 | 세 역할, 관리자 읽기 전용 | 원재료·완제품 LOT 트리, 생산번호·공급사·입고·사업장 이동, 납품처별 출고·반품 | 품목·LOT·정/역추적, 납품처·기간. 이전 화면으로 복귀 | LOT 번호의 유일 범위, 생산 계보 키, 공급사·납품처와 거래 관계 |
+| SCR-07 회수 공고 | 품질관리·관리자(읽기 전용) | 공고 원문·최초 수집 시각·매칭 상태·AI 요약, 후보 품목·근거·신뢰도·검토 상태 | 기간·매칭 상태·후보 상태. 후보 → LOT 추적 → 같은 후보로 복귀. 품질관리만 후보 검토·수동 추가·AI 분석·회수 건 등록 | 외부 공고 식별자, 최초 수집 시각, 공고→후보→품목 관계, 검토자·시각 |
+| SCR-08 회수 건 | 품질관리·관리자(읽기 전용) | 회수 건·연결 공고·진행 상태, 대상 LOT·사업장 재고, 납품처별 출고·확인 회수량, 차단 요청 상태 | 목록에서 회수 건 선택. 등록 성공 → 해당 상세. 품질관리만 LOT 확정·회수량 저장·상태 변경·차단 요청. 목록 추가 필터는 미정 | 회수 건과 공고·채택 후보·LOT 관계, 사업장/납품처 대상, 미확인 수량과 확인된 0 구분, 차단 상태 |
+| SCR-09 보고서 | 품질관리·관리자 | 보고서 일자·생성 상태·실패 안내·PDF 다운로드 | 조회 기간 | 보고서 유형×일자 유일성, 파일 및 생성 Job 연결 |
+| SCR-10 운영 | 관리자 | Job 실행 시각·상태·처리량·실패 원인, 파일·사업장·처리 상태, 오류 행 번호·코드·메시지, 재처리 결과 | Job명·파일 상태·파일 ID·오류 상태. Job → 관련 파일 → 오류 행 → 재처리 결과 | 실행 ID→파일→오류 연결, 원본과 재처리 실행 결과 연결 |
 
 프론트엔드: Spring Boot 정적 리소스로 제공하는 HTML/CSS/JS(ES6+, fetch + async/await), 화면당 HTML 1개 + 공통 `app.js`(fetch 래퍼·오류 처리·권한 메뉴). (DEC-005)
 
@@ -546,6 +590,7 @@ erDiagram
 |---|---|---|
 | AUTH_REQUIRED | 401 | 미인증 |
 | FORBIDDEN | 403 | 권한 없음 |
+| CSRF_INVALID | 403 | CSRF 토큰 누락 또는 불일치 |
 | NOT_FOUND | 404 | 대상 없음 |
 | VALIDATION_FAILED | 400 | 입력 오류 |
 | INVALID_STATE | 409 | 허용되지 않는 상태 전이 / 이미 검토됨 |
@@ -553,34 +598,78 @@ erDiagram
 | AI_UNAVAILABLE | 503 | LLM 실패·비활성 (수동 기능 안내) |
 | EXTERNAL_API_FAILED | 502 | I0490 실패 |
 
+#### 성공 응답과 오류 처리
+
+- 페이징 응답은 최상위에 `content`, `page`, `size`, `total`, `dataAsOf`를 둔다. 대시보드 응답은 카드별 건수·`dataAsOf`·초기 필터를 제공한다. 초기 필터의 키와 값은 연결 목록의 쿼리 파라미터와 일치시킨다.
+- 후보 검토 성공은 변경된 후보 상태를 반환한다. 회수 건 등록은 `201`과 `caseId`를 반환한다. 비동기 Job 실행·재처리는 `202`와 상태 조회에 사용할 실행 ID를 반환한다.
+- PDF 다운로드 성공은 `application/pdf`와 `Content-Disposition` 파일명을 반환한다. 실패에는 공통 JSON 오류 형식을 사용한다.
+- 빈 목록은 `200`, `content: []`, `total: 0`을 반환한다. 상세 대상이 없으면 `404 NOT_FOUND`를 반환하고 목록 복귀를 안내한다. `400 VALIDATION_FAILED`는 `details`에 `field`와 `message`를 담고 화면은 입력을 유지한다.
+- 공고의 저장 상태가 `AI_FAILED`면 상세 조회는 `200`을 반환한다. 화면은 경고를 표시하고 품질관리 담당자에게 수동 검색을 제공한다. 요청형 AI 분석의 `503 AI_UNAVAILABLE`은 공고 상세를 유지하고 품질관리 담당자에게 수동 기능을 안내한다.
+
+| 409 발생 요청 | 재조회 대상 | 화면 처리 |
+|---|---|---|
+| 후보 채택·기각 또는 채택 후보 부족으로 회수 건 등록 실패 (`INVALID_STATE`) | `GET /api/notices/{id}/candidates` | 같은 공고에서 최신 후보 상태와 가능한 작업을 표시한다. |
+| 회수 건 상태 변경 (`INVALID_STATE`) | `GET /api/recalls/{id}` | 같은 회수 건에서 최신 상태와 가능한 전이를 표시한다. |
+| Job 실행·재처리 (`JOB_ALREADY_RUNNING`) | 해당 Job 최신 실행 상태. 파일 단위 재처리는 선택한 파일 상태도 조회 | 탭·필터를 유지한다. 실행 중에는 버튼을 비활성화하고 종료 상태 확인 후 다시 활성화한다. |
+
+409 처리 시 변경 요청은 화면에서 사용자가 다시 선택할 때 전송한다.
+
+#### 페이징과 기본 정렬
+
+페이징 목록은 `page=0`, 기본 `size=50`, 최대 `size=200`을 적용한다. 권한과 필터를 적용한 전체 건수를 `total`로 반환한다. 필터 또는 페이지 크기 변경 시 첫 페이지로 이동하고, 상세에서 목록으로 돌아올 때 필터와 페이지를 복원한다.
+
+| 대상 | 적용 범위 | 기본 정렬 (↑ 오름차순, ↓ 내림차순) |
+|---|---|---|
+| SCR-02 대시보드 | 미적용 | 재고 요약 → 임박 → 불일치 → 신규 공고 → 검토 대기 중 허용된 카드 |
+| SCR-03 재고 | 적용 | 사업장 코드 ↑, 품목 코드 ↑, LOT 번호 ↑, LOT ID ↑. 집계는 해당 사업장·품목 키 ↑ |
+| SCR-04 임박·만료 | 각각 적용 | 임박은 소비기한 ↑, 만료는 소비기한 ↓. 동률은 사업장 코드 ↑, 품목 코드 ↑, LOT ID ↑ |
+| SCR-05 변동·불일치 | 각각 적용 | 변동은 거래 발생 시각 ↓, 거래 ID ↓. 불일치는 출고 시각 ↓, 이동 건 식별 키 ↑(④ 확정) |
+| SCR-06 추적·납품 | 추적 트리 미적용, 납품 이력 적용 | 트리는 생산·이동 관계 순. 납품 이력은 거래 발생 시각 ↓, 거래 ID ↓ |
+| SCR-07 공고·후보 | 공고 목록 적용, 상세 후보 미적용 | 공고는 최초 수집 시각 ↓, 공고 ID ↓. 후보는 대기 우선, 신뢰도 ↓(값 없음은 뒤), 후보 ID ↑ |
+| SCR-08 회수 건 | 목록 적용, 상세 목록 미적용 | 회수 건은 등록 시각 ↓, 회수 건 ID ↓. 상세는 LOT 번호 ↑, 납품처 코드 ↑, 차단 요청 시각 ↓ |
+| SCR-09 보고서 | 적용 | 보고서 일자 ↓, 보고서 ID ↓ |
+| SCR-10 Job·파일·오류 | 각각 적용 | Job은 시작 시각 ↓, 실행 ID ↓. 파일은 수신 시각 ↓, 파일 ID ↓. 오류는 선택 파일의 행 번호 ↑, 오류 ID ↑ |
+
+#### 인증과 CSRF
+
+- 로그인 성공 후 `GET /api/auth/me`로 사용자 ID·이름·역할을 읽고 메뉴를 구성한다. 로그인 실패는 로그인 화면에 표시한다. 보호 API의 `401 AUTH_REQUIRED`는 로그인 화면으로 이동하고, `403 FORBIDDEN`은 접근 제한을 안내한다. 메뉴·버튼 권한과 별도로 API에서 역할을 검사한다.
+- 최초 진입과 로그인 전에 공개 `GET /api/auth/csrf`로 토큰을 발급한다. 서버는 토큰을 생성해 `204`, `Set-Cookie: XSRF-TOKEN=…`, `Cache-Control: no-store`로 응답한다.
+- 공통 `app.js`는 동일 출처의 `POST`·`PUT`·`PATCH`·`DELETE` 요청 직전에 `XSRF-TOKEN` 쿠키를 읽어 `X-XSRF-TOKEN` 헤더로 전송한다. 로그인·로그아웃도 CSRF 검증 대상이다. 토큰 쿠키는 스크립트에서 읽을 수 있게 하고, 세션 쿠키 `JSESSIONID`는 `HttpOnly`와 `SameSite=Lax`를 사용한다.
+- 로그인·로그아웃 성공 직후 CSRF 발급 API를 다시 호출하고 새 토큰을 받은 뒤 이동한 화면을 초기화한다.
+- 토큰 누락·불일치에는 `403 CSRF_INVALID`를 반환한다. 세션이 유효하면 토큰을 새로 발급하고 기존 입력을 유지한 채 재실행을 안내한다. 세션이 만료됐으면 로그인 화면으로 이동한다.
+
 ### 10.2 엔드포인트
 
 | 메서드·경로 | 기능 | 권한 |
 |---|---|---|
-| POST `/api/auth/login` `{username,password}` / POST `/api/auth/logout` / GET `/api/auth/me` | F08 | 공개/인증 |
-| GET `/api/inventory?siteCode&itemCode&lotNo&page` | F03-01/02 | INV,QA,ADM |
-| GET `/api/inventory/summary?groupBy=site|item` | F03-01 | INV,QA,ADM |
-| GET `/api/inventory/expiring?days=30&siteCode&baseDate&page` | F03-03 | INV,ADM |
-| GET `/api/inventory/movements?lotNo&siteCode&from&to` | F03-04 | INV,QA,ADM |
-| GET `/api/transfers?status=MISMATCH,OVERDUE&siteCode&page` | F03-05 | INV,ADM |
+| GET `/api/auth/csrf` | F08, 토큰 발급 | 공개 |
+| POST `/api/auth/login` `{username,password}` | F08, 세션 생성 | 공개·CSRF 검증 |
+| POST `/api/auth/logout` | F08, 세션 종료 | 인증·CSRF 검증 |
+| GET `/api/auth/me` | F08, 사용자 ID·이름·역할 | 인증 |
+| GET `/api/inventory?siteCode&itemCode&lotNo&includeZero&page&size` | F03-01/02 | INV,QA,ADM |
+| GET `/api/inventory/summary?groupBy=site 또는 item&siteCode&itemCode&includeZero&page&size` | F03-01 | INV,QA,ADM |
+| GET `/api/inventory/expiring?days=30&siteCode&baseDate&status&page&size` | F03-03 | INV,ADM |
+| GET `/api/inventory/movements?lotNo&siteCode&from&to&page&size` | F03-04 | INV |
+| GET `/api/transfers?status=MISMATCH,OVERDUE&siteCode&page&size` | F03-05 | INV,ADM |
 | GET `/api/freshness` | F03-06 | 인증 |
 | GET `/api/trace/lots/{lotNo}?itemCode&direction=backward|forward` | F04-01/02 | INV,QA,ADM |
-| GET `/api/trace/deliveries?customerCode&lotNo&from&to` | F04-03 | INV,QA,ADM |
-| GET `/api/notices?matchStatus&from&to&firstSeenFrom&firstSeenTo&candidateStatus&page` / GET `/api/notices/{id}` | F05-02 | QA,ADM |
+| GET `/api/trace/deliveries?customerCode&lotNo&from&to&page&size` | F04-03 | INV,QA,ADM |
+| GET `/api/notices?matchStatus&from&to&firstSeenFrom&firstSeenTo&candidateStatus&page&size` / GET `/api/notices/{id}` | F05-02 | QA,ADM |
 | GET `/api/notices/{id}/candidates` | F06-02 | QA,ADM |
 | POST `/api/candidates/{id}/review` `{decision:"ACCEPT"|"REJECT", comment}` | F06-04 | QA |
 | POST `/api/notices/{id}/candidates` `{itemCode}` (수동 추가) | F06-05 | QA |
 | GET `/api/items/search?q&type` | F06-05 | QA,ADM |
 | POST `/api/notices/{id}/ai-analysis` `{question?}` | F06-03 | QA |
 | POST `/api/recalls` `{noticeId, candidateIds[]}` → `{caseId}` | F05-04 | QA |
-| GET `/api/recalls` / GET `/api/recalls/{id}` (LOT·대상·차단요청 포함) | F05-05/07 | QA,ADM |
+| GET `/api/recalls?page&size` / GET `/api/recalls/{id}` (LOT·대상·차단요청 포함) | F05-05/07 | QA,ADM |
 | PUT `/api/recalls/{id}/lots` `{lotIds[]}` | F05-05 | QA |
 | PATCH `/api/recalls/{id}/status` `{status}` | F05-07 | QA |
 | PATCH `/api/recalls/{id}/targets/{targetId}` `{confirmedReturnedQty}` | F05-07 | QA |
 | POST `/api/recalls/{id}/block-requests` `{siteCodes[]}` | F05-06 | QA |
-| GET `/api/reports?from&to` / GET `/api/reports/{id}/file` | F09-02 | QA,ADM |
+| GET `/api/reports?from&to&page&size` / GET `/api/reports/{id}/file` | F09-02 | QA,ADM |
 | GET `/api/ops/dashboard` | F07-01 | 인증(역할별 필드) |
-| GET `/api/ops/jobs?name&page` / GET `/api/ops/files?status` / GET `/api/ops/errors?fileId&status` | F07-02 | ADM |
+| GET `/api/ops/jobs?name&page&size` / GET `/api/ops/files?status&jobExecutionId&page&size` / GET `/api/ops/errors?fileId&status&page&size` | F07-02 | ADM |
+| GET `/api/ops/jobs/{executionId}` / GET `/api/ops/files/{fileId}` | F07-02, 실행·파일 상태 조회 | ADM |
 | POST `/api/ops/jobs/{jobName}/run` / POST `/api/ops/errors/reprocess` `{fileId?}` | F07-03, F02-06 | ADM |
 
 응답 예 – `GET /api/notices/{id}/candidates`:
@@ -591,6 +680,8 @@ erDiagram
     "status": "PENDING" } ],
   "aiGenerated": true }
 ```
+
+임박 조회의 `status` 기본값은 `EXPIRING`이다. `EXPIRED`는 같은 기준일 이전에 만료된 LOT을 별도 페이지로 조회한다.
 
 공고 목록의 `firstSeenFrom`·`firstSeenTo`는 오프셋을 포함한 시각으로 받아 `first_seen_at`에 양 끝을 포함해 적용한다. `candidateStatus=PENDING`은 해당 상태 후보가 하나 이상 있는 공고를 조회하며 `total`은 공고 단위로 계산한다.
 
