@@ -26,7 +26,7 @@
 ## 2026-12-11 · ③ 외부 API·AI 검증
 
 ### 구현
-- I0490 실제 응답 fixture 7개 저장 (`fixtures/i0490/`, 정상 2 + 결과 코드별 5)
+- I0490 실제 응답 fixture 7케이스 저장 (`fixtures/i0490/responses.json`, 정상 2 + 결과 코드별 5)
 - AI-SUM·AI-MATCH 프롬프트 v0과 출력 JSON 스키마 (`docs/ai/prompts/`, `docs/ai/schemas/`)
 - `PROJECT_SPEC.md` §8.5, §10.4, DEC-010, §14.2 갱신 (v0.4)
 
@@ -58,7 +58,7 @@
 ## 2026-12-11 · ③ 후속: 실제 키 확인, 팀 결정 반영, AI-SUM v1
 
 ### 구현
-- 실제 키 응답 fixture 3개 추가 (`fixtures/i0490/realkey_*`)
+- 실제 키 응답 fixture 3케이스 추가 (`fixtures/i0490/responses.json`의 `realkey_*`)
 - AI-SUM 프롬프트 v1(`docs/ai/prompts/ai-sum_v1.st`), 스키마에 `영업·신고 위반` 추가
 - `PROJECT_SPEC.md` §8.5, §10.4, DEC-010, §14.2 갱신 (v0.5)
 
