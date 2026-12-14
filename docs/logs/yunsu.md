@@ -107,3 +107,63 @@
 
 ### 다음
 - GitHub Settings → Pull Requests에서 "Allow squash merging"을 끄면 버튼 실수가 없어진다(선택).
+
+## 2026-12-14 · ⑤ 사전 결정: DB 선정 (MySQL → PostgreSQL)
+
+### 구현
+- DB 비교 후 PostgreSQL로 변경 제안. 명세 DEC-019 추가, DEC-005·§10.3·§11 등 MySQL 표기와 공통 지침(`AGENTS.md`, `docs/CONVENTIONS.md`, `docs/TEAM_PLAN.md`, `README.md`) 갱신 [PR #6](https://github.com/Safeoo/safeoo/pull/6)
+- §8.3 DDL은 예원 영역이라 수정하지 않고, PostgreSQL 변환표를 PR #5에 제안한다.
+
+### 결정과 이유
+- **배경**: DEC-005에서 팀 공통 역량을 근거로 MySQL 8.4를 정했다. ⑤에서 DB를 처음 띄우기 전에, 이 프로젝트의 핵심 작업에 맞는지 다시 비교했다. 지금은 Flyway 파일(⑥)과 코드가 없어 바꾸는 비용이 가장 적다.
+- **비교 기준**: 이 프로젝트에서 DB가 맡는 핵심은 거래 CSV의 멱등 적재와 재고 정합성이다(NFR-INT, 안정성 축 정합성(예원)·장애 복구(찬솔)).
+
+  | 기준 | MySQL 8.4 | PostgreSQL 18 |
+  |---|---|---|
+  | 중복 거래 무시 | `INSERT IGNORE`: 중복 키 말고도 잘리는 값·잘못된 값을 경고로 바꾸고 그대로 넣는다(strict 모드여도) | `ON CONFLICT DO NOTHING`: 지정한 키 충돌만 무시하고 나머지 오류는 그대로 낸다 |
+  | 새로 들어간 거래만 재고 반영 | 영향 행 수로 판단해야 하는데, 배치 재작성 옵션을 켜면 행별 결과를 잃는다 | `RETURNING`이 새로 들어간 행만 돌려준다. SQL 한 번으로 끝난다 |
+  | Flyway 마이그레이션 실패 | DDL이 즉시 확정돼 스키마가 중간 상태로 남는다. 직접 정리하고 `repair`가 필요하다 | DDL도 트랜잭션이라 파일 단위로 전부 롤백된다 |
+  | 잘못된 값 차단 | `sql_mode`에 따라 동작이 달라진다 | 기본이 엄격하다 |
+  | 상태별 대기열 조회 (`AI_FAILED` 재시도 등) | 부분 인덱스 없음 | 부분 인덱스 |
+  | 공고 원문·AI 응답 JSON | `JSON` | `JSONB`(인덱스 가능) |
+  | 한글 품목명 검색 (AI 후보 매칭) | ngram FULLTEXT 기본 내장 | `pg_trgm` 확장. 유사도 검색이라 표기가 조금 다른 이름도 찾는다 |
+  | LOT 계보 재귀 조회, 100만~500만 행 성능 | 충분 | 충분 |
+  | Spring Batch·Flyway·MyBatis 지원 | 지원 | 지원 |
+  | 팀 익숙함 | 세 명 모두 사용 경험 | 새로 익혀야 한다 |
+
+- **판단**
+  - 기술 기준으로는 PostgreSQL이 낫다. 차이가 나는 항목(중복 무시의 정확성, 새 행만 반영, 실패 후 복구)이 모두 이 프로젝트의 핵심 작업이자 안정성 축 정합성(예원)·장애 복구(찬솔)에 해당한다.
+  - MySQL이 나은 점은 팀 익숙함과 한글 FULLTEXT 기본 내장이다. 한글 검색은 `pg_trgm`으로 대체할 수 있다. 익숙함의 차이는 우리가 쓰는 범위에서 작다고 봤다. MyBatis로 SQL을 직접 쓰고 대부분 표준 SQL이며, 다른 문법은 `ON CONFLICT`, `RETURNING`, IDENTITY 정도다.
+  - 그래서 PostgreSQL을 고른다. 판단의 전제는 "학습 부담이 2주 일정을 위협하지 않는다"이고, 이 전제가 깨지면 아래 재검토 조건에 따라 되돌린다.
+- **버린 대안**
+  - MySQL 8.4: 위 표의 중복 무시·새 행 판별·DDL 롤백 문제. 우회는 가능하다(아무것도 바꾸지 않는 `ON DUPLICATE KEY UPDATE`, 임시 테이블 비교). 하지만 핵심 작업마다 우회 코드를 두게 된다.
+  - MariaDB: MySQL과 같은 문제가 있고, 한글 검색용 ngram 파서가 기본으로 없다.
+  - H2·SQLite: 동시 쓰기와 대량 적재에 맞지 않는다. 테스트에서 메모리 DB를 쓰지 않는 규칙(`docs/CONVENTIONS.md`)과도 맞지 않는다.
+- **이 결정으로 정해지는 적재 방식** (§10.3, ⑨에서 구현. chunk 하나를 한 트랜잭션으로, **판정을 먼저 하고 INSERT는 나중에**)
+  1. 기존 거래 조회: 같은 거래 ID의 원장 행과 `content_hash`를 비교한다. 같으면 중복(`dup_rows`+1), 다르면 `TXN_CONFLICT` 격리. chunk 안에서 같은 ID가 두 번 나오는 경우도 여기서 거른다.
+  2. 음수 판정: 관련 `(site_id, lot_id)` 잔량을 `FOR UPDATE`로 조회하고, 파일 줄 순서대로 누적한다. 음수가 되는 행은 `NEGATIVE_STOCK` 격리하고 누적에서 뺀다(`docs/samples` 오류 샘플 15·16줄과 같은 규칙).
+  3. 통과한 행만 `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING …`
+  4. 돌려받은 행만 `(site_id, lot_id)`별로 합산해 재고 UPSERT(`ON CONFLICT (site_id, lot_id) DO UPDATE SET qty = inventory_balance.qty + EXCLUDED.qty`), 계보·이동 갱신
+  - INSERT를 먼저 하면 `NEGATIVE_STOCK`으로 격리할 행이 원장에 들어가고, 재처리 때 "이미 있는 거래"로 걸러져 영영 반영되지 않는다. 그래서 판정이 먼저다(PR #6 예원 리뷰).
+  - 이 순서에서 중복은 1단계에서 거르므로, `RETURNING`은 새 행 판별의 주 수단이 아니라 동시 실행 같은 예외 상황의 최종 안전장치다. PostgreSQL을 고른 판단은 그대로다: 키 충돌만 정확히 무시하는 점과 트랜잭션 DDL은 이 순서에서도 장점이다.
+
+### 주의 (⑨에서 지킬 것)
+- **새 행 판별은 `RETURNING` 결과로만 한다.** PostgreSQL JDBC도 `reWriteBatchedInserts=true`이면 배치 결과가 행별 성공 여부를 주지 않는다(`SUCCESS_NO_INFO`). 그래서 JDBC 배치의 영향 행 수로 판단하지 않는다. chunk를 여러 행 INSERT 한 문장으로 보내고 `RETURNING` 행을 받는다.
+- **재고 UPSERT 전에 chunk 안에서 `(site_id, lot_id)`별로 합산한다.** 한 문장의 `ON CONFLICT DO UPDATE`가 같은 행을 두 번 바꾸면 PostgreSQL이 오류를 낸다. 한 chunk에 같은 LOT 거래가 여러 건 있으면 이 경우가 생긴다. 합산은 2단계 음수 판정을 통과한 행으로만 한다. 합산만 하면 최종 잔량이 양수여도 중간 음수를 놓친다(PR #6 예원 리뷰).
+
+### 검증
+- 이 항목은 문서 결정이다. 실제 확인은 ⑤에서 한다.
+  - PostgreSQL 18 컨테이너 기동과 앱 연결
+  - `pg_trgm`으로 한글 품목명 유사도 검색 쿼리 실행
+
+### 미해결
+- 팀 합의 전이다(DEC-019 상태: 제안). 예원·찬솔 승인이 필요하다.
+- §8.3 DDL 변환은 예원이 PR #5에서 반영해야 한다(`AUTO_INCREMENT`→IDENTITY, `ENUM`→`VARCHAR`+`CHECK`, `FULLTEXT ngram`→`pg_trgm` GIN, `JSON`→`JSONB`, `DATETIME`→`TIMESTAMP`, 테이블 안의 `INDEX`→`CREATE INDEX`). `CREATE EXTENSION pg_trgm`은 ⑥ `V1`에 넣도록 제안한다.
+- 팀 전원이 PostgreSQL 기본 사용법(psql 접속, 문법 차이)을 익혀야 한다.
+
+### 재검토 조건
+- ⑥ Flyway 적용 전까지 팀이 학습 부담이나 일정 위험을 이유로 반대하면 MySQL로 되돌린다. 이 경우 위 MySQL 우회 방식을 §10.3에 적는다.
+- ⑥ 이후에는 되돌리지 않는다. 테이블과 SQL이 쌓여 바꾸는 비용이 커진다.
+
+### 다음
+- ⑤ 환경 구축 (`feat/a-env-setup`)

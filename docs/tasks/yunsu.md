@@ -47,6 +47,6 @@
 - 검증 시나리오: `PROJECT_SPEC.md` §12.3 중 동일 파일 재전달, 동일 거래 ID(같은/다른 내용), seq 누락, 잘못된 값, `.done` 누락.
 
 ## 다음 작업
-- ⑤ 프로젝트 환경 구축 (12-14): Spring Boot·Docker MySQL, `AGENTS.md` §7 실행 방법·빌드·테스트 명령 채우기
+- ⑤ 프로젝트 환경 구축 (12-14): Spring Boot·Docker PostgreSQL(DEC-019), `AGENTS.md` §7 실행 방법·빌드·테스트 명령 채우기
 - ⑦ 샘플 CSV·테스트용 마스터 데이터 (12-14, 선행 ①)
 - 그다음: ⑨ 3-1 기본 Batch 적재 (12-15, 선행 ⑤⑥⑦)

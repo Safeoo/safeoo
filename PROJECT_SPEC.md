@@ -195,7 +195,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 
 ## 5. 비기능 요구사항
 
-> 아래 수치는 **잠정 목표(가정)**이며 달성 성과가 아니다. Baseline 측정(⑫ 3-4) 후 조정한다. 측정 환경: 개발 노트북 1대, Docker MySQL 8.4, 기본 규모 데이터.
+> 아래 수치는 **잠정 목표(가정)**이며 달성 성과가 아니다. Baseline 측정(⑫ 3-4) 후 조정한다. 측정 환경: 개발 노트북 1대, Docker PostgreSQL 18, 기본 규모 데이터.
 
 | ID | 영역 | 요구사항 | 잠정 목표 | 측정 방법 |
 |---|---|---|---|---|
@@ -279,7 +279,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 - **음수 재고**: 허용하지 않는다. 적용 시 잔량 < 0이면 행을 `NEGATIVE_STOCK` 격리, 이후 재처리(늦게 도착한 선행 거래 대비).
 - **늦게 도착한 거래**: occurred_at과 무관하게 수신 순서로 반영(잔량은 합계라 순서 무관). 이력 화면은 occurred_at 기준 정렬.
 - **단위**: 완제품 `EA`, 원재료 `KG` 또는 `EA`(품목 마스터 기준). 수량 DECIMAL(15,3): 소수 셋째 자리까지, `EA`는 정수만. 단위가 마스터와 다르면 `UNIT_MISMATCH`.
-- **기준 시각**: 모든 시각은 KST(+09:00). DB DATETIME은 KST로 저장.
+- **기준 시각**: 모든 시각은 KST(+09:00). DB `TIMESTAMP`(타임존 없음)는 KST로 저장.
 
 ### 7.2 이동 정합성
 - shipment_no로 TRANSFER_OUT과 TRANSFER_IN을 매칭.
@@ -718,7 +718,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 | Job | 파라미터 | Step | 유형 | 재시작·트랜잭션 |
 |---|---|---|---|---|
 | `fileScanJob` | runAt | scanStep | Tasklet | `.done` 검사·해시·행수 → `ingest_file` 등록, 파일별 ingest Job 순차 실행 |
-| `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer: `INSERT IGNORE` txn → 영향행 1인 건만 balance UPSERT·genealogy·transfer 갱신(같은 트랜잭션). 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
+| `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer(chunk 하나 = 한 트랜잭션, 판정 후 INSERT): ① 같은 거래 ID의 기존 거래를 조회해 `content_hash` 비교, 같으면 중복(`dup_rows`+1), 다르면 `TXN_CONFLICT` 격리(chunk 안 중복 ID 포함) ② 관련 `(site_id, lot_id)` 잔량을 `FOR UPDATE`로 조회하고 파일 줄 순서대로 누적, 음수가 되는 행은 `NEGATIVE_STOCK` 격리하고 누적에서 제외 ③ 통과한 행만 `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING` ④ 돌려받은 행만 `(site_id, lot_id)`별 합산해 balance UPSERT(`ON CONFLICT … DO UPDATE`)·genealogy·transfer 갱신. 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
 | | | finalizeStep | Tasklet | 집계 카운트, 상태 확정, archive 이동 |
 | `reconciliationJob` | runAt | transferMatchStep → freshnessStep | Tasklet | 재실행 안전(상태 재계산) |
 | `recallNoticeJob` | runDate | fetchStep(Tasklet, 페이지 루프, 원문 staging) → upsertStep(Chunk) → ruleMatchStep → aiSummaryStep(Chunk 10, fault-tolerant, skip 시 AI_FAILED) → aiMatchStep → pdfReportStep | 혼합 | Step 간 전달은 ExecutionContext promotion(신규·변경 공고 ID 목록, 수집 건수). `report` UNIQUE(type,date)로 PDF 재생성 시 덮어쓰기 |
@@ -761,13 +761,13 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 |---|---|---|
 | 언어·런타임 | Java 17, Spring Boot 3.x, Maven | 팀 공통 역량, LTS 버전 |
 | 배치 | Spring Batch 5, Spring Scheduler | 대용량 증분 적재, 재시작, 주기 실행 |
-| 데이터 접근 | MyBatis | 적재·조회 SQL을 직접 제어(`INSERT IGNORE`, UPSERT) |
-| DB | MySQL 8.4 + Flyway(DDL 버전 관리) | 팀 공통 RDBMS / 팀 스키마 동기화 |
+| 데이터 접근 | MyBatis | 적재·조회 SQL을 직접 제어(`ON CONFLICT`, `RETURNING`) |
+| DB | PostgreSQL 18 + Flyway(DDL 버전 관리) | 멱등 적재(`ON CONFLICT`·`RETURNING`), 트랜잭션 DDL (DEC-019) / 팀 스키마 동기화 |
 | AI | Spring AI (OpenAI 호환), Jackson | Spring 기반 LLM·Tool Calling 지원, 벤더 비종속 |
 | PDF·HTML | Openhtmltopdf, Jsoup | HTML 템플릿 기반 PDF, 공고 HTML 정제 |
 | 프론트 | HTML/CSS/JS(fetch), Spring Boot 정적 제공 | 빌드 도구 불필요, 2주 일정 |
 | Simulator | Python 3.11+ (표준 라이브러리 + Faker 선택) | 데이터 생성 스크립트에 적합 |
-| 실행 환경 | 로컬 + Docker Compose(MySQL) | 비용 0, 3인 동일 환경 |
+| 실행 환경 | 로컬 + Docker Compose(PostgreSQL) | 비용 0, 3인 동일 환경 |
 
 ### 11.2 논리 구성도
 
@@ -788,7 +788,7 @@ flowchart LR
     JOB --> OUT
     I0490[식약처 I0490] --> JOB
     AIM <--> LLM[LLM API]
-    DAO <--> DB[(MySQL 8.4)]
+    DAO <--> DB[(PostgreSQL 18)]
     JOB --> PDF[(data/reports PDF)]
     USER[본사 직원 브라우저] <--> WEB
     USER <--> API
@@ -808,7 +808,7 @@ flowchart LR
 | 종류 | 범위 | 도구 |
 |---|---|---|
 | 단위 | Processor 검증 규칙, 상태 전이, AI 응답 검증기 | JUnit 5 |
-| 배치 통합 | ingest/reconciliation/recall Job (Testcontainers 또는 로컬 MySQL) | spring-batch-test |
+| 배치 통합 | ingest/reconciliation/recall Job (Testcontainers 또는 로컬 PostgreSQL) | spring-batch-test |
 | API | 권한 매트릭스, 주요 AC | MockMvc |
 | E2E 시연 | Simulator → 적재 → 공고 → 후보 → 회수 | 수동 체크리스트 |
 | 부하·장애 | NFR-PERF, NFR-REC | 스크립트 + 강제 종료 |
@@ -875,7 +875,7 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 | ② UI/UX 기본 설계 + 공통 API 규칙 | 1 | 예원 | 명세, ⓪ | 12-11(금) | §9·§10 확정 PR |
 | ③ 외부 API·AI 검증 | 1 | 찬솔 | 명세, ⓪ | 12-11(금) | §8.5·§10.4 확정 PR, I0490 응답 확인 또는 fixture, LLM 호출 확인, 인증키 신청 |
 | ④ ERD·DB 스키마 설계 | 1 | 예원 | ①②③ | 12-14(월) | ERD·DDL·테이블 명세 확정 |
-| ⑤ 프로젝트 환경 구축 | 2 | 윤수 | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–MySQL 연결, `.env.example`, `AGENTS.md` 실행 방법 |
+| ⑤ 프로젝트 환경 구축 | 2 | 윤수 | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–PostgreSQL 연결, `.env.example`, `AGENTS.md` 실행 방법 |
 | ⑥ 공통 DB 구축(Flyway) | 2 | 예원 | ④⑤ | 12-14(월) | Flyway로 공통 테이블 생성 |
 | ⑦ 샘플 데이터 생성 | 2 | 윤수 | ① | 12-14(월) | 샘플 CSV·테스트용 마스터 데이터 |
 | ⑧ 공통 UI 구현 | 2 | 윤수 | ②⑤ | 12-16(수) | 공통 레이아웃·fetch 래퍼 |
@@ -931,8 +931,8 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 | DEC-002 | 핵심 기술 | Spring Batch 중심, R-03~R-07 전부 MUST | 핵심 과제(대용량 배치·증분 적재·멱등성·장애 복구)와 직접 일치, AI 요약·PDF·스케줄러를 업무 흐름에 자연스럽게 포함 | 설계 결정 | Spring AI 기능 비중을 높여야 하면 F06-03을 MUST로 상향 |
 | DEC-003 | AI 기술 | Spring AI로 AI 기능 구현, Tool Calling 구조(R-14) 목표, Planner 제외 | Tool Calling 기반 후보 탐색, 2주 일정 | 설계 결정 | 일정 여유 시 F06-03 구현 |
 | DEC-004 | 일정 | 2주, 개발 12-14~12-23, 발표 12-24 | 팀 확인 "2주", 기준일 12-10 | 기간 확정(팀)/날짜 가정 | 실제 일정 확인 시 WBS·간트 갱신 |
-| DEC-005 | 기술 스택 | Java17·Spring Boot·Spring Batch·Scheduler·MyBatis·MySQL·Spring AI·Jsoup·Openhtmltopdf, 프론트 HTML/CSS/JS | 팀 공통 역량(Spring·MyBatis·MySQL), 배치·AI·PDF 요구에 맞는 라이브러리, 빌드 없는 프론트 | 설계 결정 | 팀이 Vue 등 선호 시 프론트만 교체 가능(API 동일) |
-| DEC-006 | 배포 단위 | API+Batch 단일 Spring Boot 앱, 로컬 + Docker Compose(MySQL) | 3인·2주 복잡도, 비용 0 | 설계 결정 | 배치 중 API p95 > 2초면 batch 프로세스 분리 |
+| DEC-005 | 기술 스택 | Java17·Spring Boot·Spring Batch·Scheduler·MyBatis·PostgreSQL(DEC-019, 처음 결정은 MySQL)·Spring AI·Jsoup·Openhtmltopdf, 프론트 HTML/CSS/JS | 팀 공통 역량(Spring·MyBatis·MySQL), 배치·AI·PDF 요구에 맞는 라이브러리, 빌드 없는 프론트 | 설계 결정 | 팀이 Vue 등 선호 시 프론트만 교체 가능(API 동일) |
+| DEC-006 | 배포 단위 | API+Batch 단일 Spring Boot 앱, 로컬 + Docker Compose(PostgreSQL) | 3인·2주 복잡도, 비용 0 | 설계 결정 | 배치 중 API p95 > 2초면 batch 프로세스 분리 |
 | DEC-007 | 파일 전달·멱등 | 공유 디렉터리, `.tmp→rename→.done`, 파일명+sha256 파일 멱등, (site, txn_id) 거래 멱등, 파일당 JobInstance | 배치 재시작·중복 방지 단순화 | 설계 결정 | 다중 서버 배포 시 SFTP/오브젝트 스토리지 검토 |
 | DEC-008 | AI 적용 범위 | 공고 요약(배치) + 후보 매칭(Tool Calling) 필수, 영향 분석 선택. AI는 읽기 전용, 사람 승인 | AI 필수 요건(R-09), 회수 판단의 책임은 사람에게 | 설계 결정 | AI 평가 지표 미달 시 규칙 매칭 강화·프롬프트 개선 |
 | DEC-009 | 데이터 규모 | 기본 100만 행/1년, 품목 400+600, 부하 500만 | 노트북 환경·2주 | 설계 결정 | Baseline이 목표의 2배 이상 여유면 규모 상향 |
@@ -945,6 +945,7 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 | DEC-016 | I0490 수집 | CHNG_DT 증분(전일), 매일 19:30, 1,000건 페이지, 키 없으면 fixture | 공식 페이지 제약(INFO-700, ERROR-303/336) | 확정(공식 자료)+실호출 검증 필요 | 호출 제한 단위 확인 후 주기 조정 |
 | DEC-017 | 팀 구성 | 3인: 윤수(처리 안정성)·예원(데이터 정합성)·찬솔(장애 복구) | 팀 확인(2026-12-14) | 확정(팀) | 담당 조정 시 WBS 재배정 |
 | DEC-018 | 진행 방식 | 작업 ⓪~⑮마다 주담당 1명 + PR 교차 검수. STEP 3 핵심 데이터 통합은 단계마다 주담당 교대(윤수→예원→찬솔→윤수). 안정성 3축(처리 윤수·정합성 예원·장애 복구 찬솔) 책임과 교차 검증 | `docs/TEAM_PLAN.md` §1, §5. 핵심 기술 경험을 세 명에게 나누기 위해 | 제안(팀 합의 전) | 실제 속도·업무량에 따라 담당 조정 |
+| DEC-019 | DB | MySQL 8.4 → PostgreSQL 18 | 거래 멱등 적재에서 `ON CONFLICT`가 키 충돌만 무시하고 `RETURNING`으로 새 행만 재고에 반영. 트랜잭션 DDL로 Flyway 실패 복구가 쉬움. 상세: `docs/logs/yunsu.md` 2026-12-14 | 제안(팀 합의 전) | §8.3 DDL, §10.3 Writer. ⑥ 전까지 팀 반대 시 MySQL로 되돌림 |
 
 ### 14.2 미확인·검증 필요 항목
 1. 최종 발표·제출 일자, 제출 형식 (R-13)
@@ -962,3 +963,4 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 | v0.4 | 2026-12-11 | ③ 외부 API·AI 검증: §8.5 I0490 응답 래퍼·결과 코드·값 형식 실호출 확인 반영, fixture 추가. §10.4 LLM 제공자(SSAFY GMS)·모델·측정값·프롬프트 v0 위치·개선점 추가. DEC-010 갱신, §14.2 2·3 갱신 |
 | v0.5 | 2026-12-11 | ③ 후속: I0490 실제 키 확인 결과 반영(`total_count` 1 작음, 전체 약 400건, 정렬 없음, 증분에 오래된 공고 포함). AI-SUM 팀 결정 반영(`severityHint`는 AI 유지, 위해 유형에 `영업·신고 위반` 추가), 프롬프트 v1과 40건 평가 결과 추가, DEC-010 사용량 확정 |
 | v0.6 | 2026-12-14 | 팀원 표기를 A/B/C에서 이름으로 변경(윤수·예원·찬솔), DEC-017 확정, §14.2-4 갱신 |
+| v0.7 | 2026-12-14 | ⑤ 사전 결정: DB를 MySQL 8.4에서 PostgreSQL 18로 변경 제안(DEC-019). DEC-005·DEC-006, §10.3 Writer(`ON CONFLICT … RETURNING`), §11 기술 선택·구성도, 성능 측정 환경, 기준 시각의 DB 자료형 갱신. §8.3 DDL은 ④(예원)에서 변환 |

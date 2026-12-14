@@ -54,7 +54,7 @@
   - `spec`: `PROJECT_SPEC.md`와 그 파생 문서(`USE_CASE_DIAGRAM.md` 등)
   - `team`: 협업 문서(`AGENTS.md`·`CLAUDE.md`, `docs/CONVENTIONS.md`, `docs/TEAM_PLAN.md`, PR 템플릿, `docs/tasks/`, `docs/logs/`)
   - 예: `docs(spec): CSV 계약 컬럼과 필수 여부 확정` / `docs(team): Flyway 파일 이름 규칙 추가`
-- 예: `feat(ingest): 거래 적재 Writer에 INSERT IGNORE와 잔량 UPSERT 적용`
+- 예: `feat(ingest): 거래 적재 Writer에 ON CONFLICT 멱등 INSERT와 잔량 UPSERT 적용`
   / `perf(ingest): chunk 1000→5000 조정, 100만 건 적재 412s→188s`
 - 커밋 하나 = 변경 하나. 컴파일이 깨진 커밋 금지.
 - 비밀값(`.env`, 키, 비밀번호)과 생성물(대량 CSV, PDF, 로그) 커밋 금지.
@@ -83,11 +83,11 @@
 ## 5. 코드·테스트 핵심 (자세한 내용과 예시: `docs/CONVENTIONS.md`)
 
 - 패키지는 `PROJECT_SPEC.md` §11의 계층형(`config`, `scheduler`, `batch`, `pdf`, `ai`, `domain`, `dao`, `service`, `controller`). 명세와 같은 용어를 쓴다.
-- 거래 적재는 SQL 중심(`INSERT IGNORE`, UPSERT), LOT 추적·대시보드·재고 조회는 SQL → DTO.
+- 거래 적재는 SQL 중심(`ON CONFLICT`, `RETURNING`), LOT 추적·대시보드·재고 조회는 SQL → DTO.
 - 거래 8종은 enum `TxnType`에 부호·규칙. 상태는 enum의 허용 전이 표 + `transitTo(next)`, 불가능한 전이는 예외, API에서는 409.
 - 외부 데이터(I0490, LLM 응답)는 변환 클래스 한 곳에서만 바꾼다. AI 기능은 인터페이스 + AI 구현 / AI 꺼짐 구현 / 테스트 가짜.
 - 금지: 구현이 하나뿐인 인터페이스(외부 API·LLM·시간·파일 경계와 MyBatis 매퍼는 예외), `BaseService`·제네릭 `BaseDao`, 이유를 한 줄로 설명 못 하는 패턴.
-- 테스트: 단위는 Spring 없는 JUnit 5, DB 테스트는 실제 MySQL(H2 등 메모리 DB 금지), 실제 외부 API 호출 금지, 시간은 `Clock` 주입.
+- 테스트: 단위는 Spring 없는 JUnit 5, DB 테스트는 실제 PostgreSQL(H2 등 메모리 DB 금지), 실제 외부 API 호출 금지, 시간은 `Clock` 주입.
 - 규칙마다 테스트한다. 배치 테스트는 불변식 SQL(거래 합계 = 잔량, 음수 재고 0)로 끝낸다.
 - 통과시키려고 테스트를 고치지 않는다. 기대값은 구현이 아니라 명세에서 계산한다.
 - 버그 수정은 재현 테스트부터. 실패 테스트나 `@Disabled`가 있으면 merge 금지.
