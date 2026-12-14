@@ -25,4 +25,4 @@ python simulator/generate_master.py --profile test   # backend/src/test/resource
 - **샘플 고정값**: `docs/samples` CSV와 맞도록 `M0412`(공급사 S017, 180일), `M0101`(S003, 90일), `P0123`(180일, BOM M0412 0.5·M0101 0.2)은 값을 고정한다.
 - **test 프로필**: 사업장 전체와 `docs/samples` CSV가 쓰는 코드, 그 BOM 원재료만 남긴다. ⑨ 적재 테스트용이다.
 - 넣는 법: 빈 마스터 테이블(⑥ Flyway 적용 후)에 `docker compose exec -T db psql -U safeoo_app -d safeoo < data/generated/master_seed.sql`
-- 공고 연결 품목(F01-06)과 거래 생성(F01-02~05)은 3-2(B)에서 이 마스터 위에 추가한다.
+- 공고 연결 품목(F01-06)과 거래 생성(F01-02~05)은 3-2(예원)에서 이 마스터 위에 추가한다.
