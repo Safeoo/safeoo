@@ -111,7 +111,7 @@
 ## 2026-12-14 · ⑤ 사전 결정: DB 선정 (MySQL → PostgreSQL)
 
 ### 구현
-- DB 비교 후 PostgreSQL로 변경 제안. 명세 DEC-019 추가, DEC-005·§10.3·§11 등 MySQL 표기와 공통 지침(`AGENTS.md`, `docs/CONVENTIONS.md`, `docs/TEAM_PLAN.md`, `README.md`) 갱신 (PR 링크: 생성 후 추가)
+- DB 비교 후 PostgreSQL로 변경 제안. 명세 DEC-019 추가, DEC-005·§10.3·§11 등 MySQL 표기와 공통 지침(`AGENTS.md`, `docs/CONVENTIONS.md`, `docs/TEAM_PLAN.md`, `README.md`) 갱신 [PR #6](https://github.com/Safeoo/safeoo/pull/6)
 - §8.3 DDL은 B 영역이라 수정하지 않고, PostgreSQL 변환표를 PR #5에 제안한다.
 
 ### 결정과 이유
