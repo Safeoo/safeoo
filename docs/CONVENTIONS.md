@@ -31,7 +31,7 @@ com.safeoo
 
 ### 1.2 데이터 접근
 
-- 거래 적재 Batch는 **SQL 중심**: `INSERT IGNORE` + 잔량 UPSERT (`PROJECT_SPEC.md` §10.3). 행마다 객체를 불러오지 않는다.
+- 거래 적재 Batch는 **SQL 중심**: `INSERT … ON CONFLICT DO NOTHING RETURNING` + 잔량 UPSERT (`PROJECT_SPEC.md` §10.3). 행마다 객체를 불러오지 않는다.
 - LOT 추적, 대시보드, 재고 조회는 조회 SQL → DTO 직결.
 - 명세와 같은 용어를 쓴다 (`txn_type` → `TxnType`, `recall_case` → `RecallCase…`).
 
@@ -179,13 +179,13 @@ class FakeNoticeSummarizer implements NoticeSummarizer { ... }
 | 계층 | 양 | 도구 | 대상 |
 |---|---|---|---|
 | 단위 | **가장 많이** | 순수 JUnit 5 (Spring 없음) | 거래 유형 규칙, 상태 전이, 검증기, AI 응답 검증기 |
-| 배치 통합 | 규칙·시나리오마다 | spring-batch-test + 실제 MySQL (Testcontainers 또는 Docker) | `transactionIngestJob`, `reconciliationJob`, `recallNoticeJob` |
+| 배치 통합 | 규칙·시나리오마다 | spring-batch-test + 실제 PostgreSQL (Testcontainers 또는 Docker) | `transactionIngestJob`, `reconciliationJob`, `recallNoticeJob` |
 | API | 권한·상태 | MockMvc | 권한 매트릭스(§3.2) 전 항목, 409 |
 | AI 품질 | - | **테스트가 아니라 평가 스크립트** (`PROJECT_SPEC.md` §12.4) | Recall@5, 오탐률, 환각 ID |
 
 ### 3.2 DB·외부 API·시간
 
-- **H2 등 메모리 DB 금지.** `INSERT IGNORE`, `ON DUPLICATE KEY UPDATE`는 MySQL 전용이다.
+- **H2 등 메모리 DB 금지.** `ON CONFLICT`, `RETURNING`, `pg_trgm`은 H2에서 PostgreSQL과 다르게 동작한다.
 - 테스트에서 **실제 외부 API를 호출하지 않는다.** I0490은 fixture JSON, LLM은 가짜 구현이나 고정 응답.
 - 시간은 `Clock`을 주입한다(19:30 실행, 소비기한 임박 판정).
 
