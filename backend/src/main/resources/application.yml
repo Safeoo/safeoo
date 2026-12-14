@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: safeoo
+  config:
+    # 루트 .env를 설정값으로 읽는다. backend/에서 실행(gradlew)하면 ../.env, 루트에서 실행(IDE)하면 .env
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+  datasource:
+    # reWriteBatchedInserts: JDBC 배치 INSERT를 여러 행 INSERT로 묶어 보낸다(적재 처리량).
+    # 이 옵션을 켜면 행별 영향 수를 알 수 없으니, 새 행 판별은 RETURNING으로만 한다(docs/logs/A.md DB 선정 주의).
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:safeoo}?reWriteBatchedInserts=true
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    # 마이그레이션 위치: src/main/resources/db/migration (⑥, 파일 이름 규칙은 AGENTS.md §3)
+    enabled: true
+  batch:
+    jdbc:
+      # Spring Batch 메타 테이블(BATCH_*)은 Spring이 제공하는 PostgreSQL 스크립트로 만든다. 재시작·실행 이력에 쓴다.
+      initialize-schema: always
+    job:
+      # 앱 시작 때 Job을 자동 실행하지 않는다. 실행은 스케줄러·수동 실행 API가 한다(F02-08, F07-03).
+      enabled: false
+  jackson:
+    time-zone: Asia/Seoul
+
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      # 로컬 확인용으로 DB 상태까지 보여준다. F08 인증 적용 때 다시 정한다.
+      show-details: always

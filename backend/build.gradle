@@ -35,6 +35,19 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// Windows의 Java 17 기본 인코딩(CP949)과 무관하게 한글 소스·CSV를 UTF-8로 다룬다
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+}
+
+// 모든 시각은 KST (PROJECT_SPEC §7 기준 시각). JDBC 세션 시간대도 JVM 시간대를 따른다
+def appJvmArgs = ['-Duser.timezone=Asia/Seoul', '-Dfile.encoding=UTF-8']
+
+tasks.named('bootRun') {
+	jvmArgs appJvmArgs
+}
+
 tasks.named('test') {
 	useJUnitPlatform()
+	jvmArgs appJvmArgs
 }
