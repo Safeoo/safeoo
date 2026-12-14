@@ -64,7 +64,7 @@
 |---|---|---|
 | 재고관리 담당자 (`INVENTORY_MANAGER`) | 사용자 | 재고·변동·소비기한·이동 불일치 확인, LOT 추적 조회 |
 | 품질관리 담당자 (`QUALITY_MANAGER`) | 사용자 | 공고 조회, AI 후보 검토, LOT 추적, 회수 건 관리, 보고서 열람 |
-| 시스템 관리자 (`ADMIN`) | 사용자 | 배치·파일·오류 모니터링, 수동 실행·재처리, 전 화면 조회 |
+| 시스템 관리자 (`ADMIN`) | 사용자 | 역할별로 허용된 업무 화면 조회, 배치·파일·오류 모니터링, 수동 실행·재처리 |
 | 가상 사업장 시스템 | 외부 시스템 | Python Simulator가 모사. 거래 CSV 제공, 출고 차단 요청 수신·ACK 반환 |
 | 식약처 Open API (I0490) | 외부 시스템 | 회수·판매중지 공고 제공 |
 | LLM 제공자 | 외부 시스템 | Spring AI를 통해 호출되는 생성형 AI API |
@@ -77,12 +77,18 @@
 
 | 기능 영역 | INVENTORY_MANAGER | QUALITY_MANAGER | ADMIN |
 |---|---|---|---|
-| F03 재고 조회 | R | R | R |
+| F03-01/02 통합·LOT별 재고 조회 | R | R | R |
+| F03-03 소비기한 임박 조회 | R | - | R |
+| F03-04 재고 변동 이력 조회 | R | - | - |
+| F03-05 이동 불일치 조회 | R | - | R |
+| F03-06 데이터 최신성 조회 | R | R | R |
 | F04 LOT·납품 추적 | R | R | R |
 | F05 공고 조회 | - | R | R |
-| F05 회수 건 등록·상태 변경·차단 요청 | - | RW | R |
-| F06 AI 후보 검토·AI 분석 요청 | - | RW | R |
-| F07 대시보드 | R(요약) | R(요약) | R |
+| F05 회수 건 목록·상세 조회 | - | R | R |
+| F05 회수 건 등록·LOT 확정·회수량 저장·상태 변경·차단 요청 | - | RW | - |
+| F06 후보·근거 조회 | - | R | R |
+| F06 후보 채택·기각·수동 추가·AI 분석 요청 | - | RW | - |
+| F07 대시보드 (§9.1) | R(재고 요약·임박·불일치) | R(재고 요약·신규 공고·검토 대기) | R(카드 5개) |
 | F07 배치 모니터링·수동 실행·재처리 | - | - | RW |
 | F09 보고서 | - | R | R |
 
@@ -189,7 +195,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 
 ## 5. 비기능 요구사항
 
-> 아래 수치는 **잠정 목표(가정)**이며 달성 성과가 아니다. Baseline 측정(⑫ 3-4) 후 조정한다. 측정 환경: 개발 노트북 1대, Docker MySQL 8.4, 기본 규모 데이터.
+> 아래 수치는 **잠정 목표(가정)**이며 달성 성과가 아니다. Baseline 측정(⑫ 3-4) 후 조정한다. 측정 환경: 개발 노트북 1대, Docker PostgreSQL 18, 기본 규모 데이터.
 
 | ID | 영역 | 요구사항 | 잠정 목표 | 측정 방법 |
 |---|---|---|---|---|
@@ -213,32 +219,36 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 
 | UC ID | 유스케이스 | 주 액터 | 보조 액터 | 기능 ID | 관계 |
 |---|---|---|---|---|---|
-| UC-01 | 로그인 | 3개 역할 | - | F08-01, F08-02 | - |
+| UC-01 | 로그인·로그아웃 | 3개 역할 | - | F08-01, F08-02 | - |
 | UC-02 | 통합 재고 조회 | 재고관리, 품질관리, 관리자 | - | F03-01, F03-02, F03-06 | - |
-| UC-03 | 소비기한 임박 재고 확인 | 재고관리 | - | F03-03 | - |
-| UC-04 | 재고 변동·이동 불일치 확인 | 재고관리 | - | F03-04, F03-05 | - |
-| UC-05 | LOT 생산·유통 추적 | 재고관리, 품질관리 | - | F04-01~03 | - |
-| UC-06 | 회수 공고 조회 | 품질관리 | - | F05-02, F06-01 | - |
+| UC-03 | 소비기한 임박 재고 확인 | 재고관리, 관리자(읽기 전용) | - | F03-03 | - |
+| UC-04 | 재고 변동·이동 불일치 확인 | 변동 이력: 재고관리 / 이동 불일치: 재고관리, 관리자(읽기 전용) | - | F03-04, F03-05 | - |
+| UC-05 | LOT 생산·유통 및 납품 추적 | 재고관리, 품질관리, 관리자(읽기 전용) | - | F04-01~03 | - |
+| UC-06 | 회수 공고·후보 정보 조회 | 품질관리, 관리자(읽기 전용) | - | F05-02, F06-01 | - |
 | UC-07 | 위험 후보 검토 | 품질관리 | - | F05-03, F06-02, F06-04, F06-05 | UC-06 «include» |
 | UC-08 | AI 영향 분석 요청 | 품질관리 | LLM 제공자 | F06-03 | UC-07 «extend» (근거가 부족할 때) |
-| UC-09 | 회수 건 등록·관리 | 품질관리 | - | F05-04, F05-05, F05-07 | UC-05 «include» |
+| UC-09 | 회수 건 조회·등록·관리 | 조회: 품질관리, 관리자(읽기 전용) / 등록·관리: 품질관리 | - | F05-04, F05-05, F05-07 | UC-05 «include» |
 | UC-10 | 출고 차단 요청 | 품질관리 | 가상 사업장 시스템 | F05-06, F01-08 | UC-09 «extend» (출고 중인 대상 LOT 존재 시) |
 | UC-11 | 위험 브리핑 보고서 열람 | 품질관리, 관리자 | - | F09-02 | - |
-| UC-12 | 운영 현황·배치 모니터링 | 관리자 (요약은 전 역할) | - | F07-01, F07-02 | - |
+| UC-12 | 대시보드 조회·배치 모니터링 | 대시보드: 세 역할(§9.1 카드 권한 적용) / 배치 모니터링: 관리자 | - | F07-01, F07-02 | - |
 | UC-13 | 배치 수동 실행·오류 재처리 | 관리자 | - | F07-03, F02-06 | - |
 | UC-14 | 사업장 거래 데이터 제공 | 가상 사업장 시스템 | - | F01-01~05, F02-01~05, F02-07, F02-08, F03-05 | 시스템 흐름 SF-01로 상세 |
 | UC-15 | 회수 공고 제공 | 식약처 Open API | LLM 제공자 | F05-01, F05-03, F06-01, F06-02, F06-06, F09-01 | 시스템 흐름 SF-02로 상세 |
+
+- UC-01은 로그인 성공 시 대시보드로 이동한다. 로그아웃 또는 세션 만료 시 로그인 화면으로 이동한다.
+- UC-12의 대시보드는 카드 권한에 따라 초기 필터를 적용한 상세 목록으로 연결한다. 운영 화면은 관리자만 접근한다. Job 이력 → 관련 파일 → 오류 행 순서로 확인하고, 관리자 수동 실행·재처리(UC-13) 후 결과를 확인한다.
 
 다이어그램은 `docs/USE_CASE_DIAGRAM.md` 참조(이 표에서 파생).
 
 ### 6.2 핵심 시나리오 – UC-07 위험 후보 검토
 - **사전 조건**: 품질관리 담당자 로그인, SF-02로 공고 수집·요약 완료.
-- **정상 흐름**: ① 공고 목록에서 `AI_CANDIDATES` 공고 선택 ② 공고 원문·AI 요약·후보 목록(대상, 방법 RULE/AI, 신뢰도, 근거) 확인 ③ 후보별 [LOT 추적 보기]로 영향 확인(UC-05) ④ 채택/기각 및 코멘트 저장 ⑤ 채택 시 [회수 건 등록] 활성화.
-- **예외**: E1 AI 실패(`AI_FAILED`) → 상단 경고 + 수동 품목 검색으로 후보 추가(F06-05). E2 후보 없음(`NO_MATCH`) → "관련 자사 품목 없음(AI 판단)" 표시, 담당자가 수동 검색 가능. E3 이미 검토된 후보 재검토 → 409, 최신 상태 재조회.
+- **정상 흐름**: ① 공고 목록에서 `AI_CANDIDATES` 공고 선택 ② 공고 원문·AI 요약·후보 목록(대상, 방법 RULE/AI, 신뢰도, 근거) 확인 ③ 후보별 [LOT 추적 보기]로 영향 확인(UC-05) 후 같은 후보로 복귀 ④ 채택/기각 및 코멘트 저장 ⑤ 채택 시 [회수 건 등록] 활성화.
+- **예외**: E1 AI 실패(`AI_FAILED`) → 상단 경고 + 수동 품목 검색으로 후보 추가(F06-05). E2 후보 없음(`NO_MATCH`) → "관련 자사 품목 없음(AI 판단)" 표시, 담당자가 수동 검색 가능. E3 이미 검토된 후보 재검토 → `409 INVALID_STATE`, 공고 상세에서 후보 목록을 다시 조회하고 가능한 작업을 갱신.
 
 ### 6.3 핵심 시나리오 – UC-09 회수 건 등록·관리
-- **정상 흐름**: ① 채택 후보로 회수 건 생성 ② 시스템이 대상 LOT(완제품 또는 원재료→정추적 완제품) 추출, 공고 제조일/소비기한으로 기본 선택 ③ 담당자가 LOT 범위 확정 ④ 사업장 재고·납품처별 출고 수량 표시 ⑤ 상태 `REGISTERED → IN_PROGRESS`, 필요 시 차단 요청(UC-10) ⑥ 납품처별 확인 회수량 입력 ⑦ `COMPLETED`.
-- **예외**: E1 LOT 0건 → 등록 유지, "추적 결과 없음" 기록. E2 잘못된 상태 전이 → 409. E3 차단 ACK 미수신(설정 시간 초과) → `FAILED`, 재전송 버튼.
+- **조회**: 품질관리 담당자와 시스템 관리자가 회수 건 목록·상세를 조회한다. 관리자는 읽기 전용이다.
+- **등록·관리 흐름(품질관리 담당자)**: ① 채택 후보로 회수 건 생성 후 생성된 회수 건 상세로 이동 ② 시스템이 대상 LOT(완제품 또는 원재료→정추적 완제품) 추출, 공고 제조일/소비기한으로 기본 선택 ③ 담당자가 LOT 범위 확정 ④ 사업장 재고·납품처별 출고 수량 표시 ⑤ 상태 `REGISTERED → IN_PROGRESS`, 필요 시 차단 요청(UC-10) ⑥ 납품처별 확인 회수량 입력 ⑦ `COMPLETED`.
+- **예외**: E1 LOT 0건 → 등록 유지, "추적 결과 없음" 기록. E2 잘못된 상태 전이 → `409 INVALID_STATE`, 회수 건 상세를 다시 조회하고 가능한 전이를 갱신. E3 차단 ACK 미수신(설정 시간 초과) → `FAILED`, 재전송 버튼. E4 채택 후보 부족으로 등록 실패 → `409 INVALID_STATE`, 공고 상세에서 후보 목록을 다시 조회하고 등록 가능 여부를 갱신.
 
 ### 6.4 시스템 흐름 (내부 자동화, 유스케이스 아님)
 - **SF-01 거래 적재**: Scheduler → `transactionIngestJob`(파일별 1 JobInstance) → `reconciliationJob`.
@@ -269,7 +279,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 - **음수 재고**: 허용하지 않는다. 적용 시 잔량 < 0이면 행을 `NEGATIVE_STOCK` 격리, 이후 재처리(늦게 도착한 선행 거래 대비).
 - **늦게 도착한 거래**: occurred_at과 무관하게 수신 순서로 반영(잔량은 합계라 순서 무관). 이력 화면은 occurred_at 기준 정렬.
 - **단위**: 완제품 `EA`, 원재료 `KG` 또는 `EA`(품목 마스터 기준). 수량 DECIMAL(15,3): 소수 셋째 자리까지, `EA`는 정수만. 단위가 마스터와 다르면 `UNIT_MISMATCH`.
-- **기준 시각**: 모든 시각은 KST(+09:00). DB DATETIME은 KST로 저장.
+- **기준 시각**: 모든 시각은 KST(+09:00). DB `TIMESTAMP`(타임존 없음)는 KST로 저장.
 
 ### 7.2 이동 정합성
 - shipment_no로 TRANSFER_OUT과 TRANSFER_IN을 매칭.
@@ -310,7 +320,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 
 - 분포: 품목 판매량 파레토(상위 20% 품목이 출고 70%), 요일·월 계절성 약하게, 원재료 소비기한 30~365일, 완제품 7~540일.
 
-### 8.2 파일 계약 (CSV) – `설계 결정`(① 확정안, B·C 검토)
+### 8.2 파일 계약 (CSV) – `설계 결정`(① 확정안, 예원·찬솔 검토)
 
 **파일**
 - 경로: `data/inbox/{SITE}/{SITE}_{yyyyMMddHHmmss}_{seq6}.csv` + 같은 이름의 `.done`
@@ -540,15 +550,31 @@ erDiagram
 
 `transfer.shipment_no`는 이동 한 건의 PK다. `lot`의 유일 키는 `(item_id, lot_no)`이며 사업장별 잔량은 `(site_id, lot_id)`로 식별한다. `ai_call_log.ref_type/ref_id`는 유형별 대상을 가리키는 논리 참조다.
 
-### 8.5 I0490 외부 데이터 계약 (`확정(공식 자료)` – 페이지 확인 2026-12-10, 실호출 `검증 필요`)
+### 8.5 I0490 외부 데이터 계약 (`확정(공식 자료)` – 페이지 확인 2026-12-10, 래퍼·결과 코드 `확정(실호출)` 2026-12-11 샘플 키, 페이지 루프 `검증 필요`)
 - URL: `http://openapi.foodsafetykorea.go.kr/api/{keyId}/I0490/json/{startIdx}/{endIdx}[/CHNG_DT=YYYYMMDD]`
-- 선택 파라미터: `CRET_DTM`(등록일), `PRDLST_REPORT_NO`, `CHNG_DT`(해당일 이후 변경분).
-- 제약: 1회 최대 1,000건(ERROR-336), 증분 파라미터 없으면 시간당 100회(INFO-320), 06~19시 300회(ERROR-503), 당일 변경분은 19시 이후(INFO-700), 증분 조회는 7일 이내(ERROR-303). 메타 "호출제한 2000"의 기준 단위는 미확인.
-- 응답 필드: PRDTNM, RTRVLPRVNS, BSSHNM, ADDR, TELNO, BRCDNO, FRMLCUNIT, MNFDT, RTRVLPLANDOC_RTRVLMTHD, DISTBTMLMT, PRDLST_TYPE, IMG_FILE_PATH, PRDLST_CD, CRET_DTM, RTRVLDSUSE_SEQ(자연키), PRDLST_REPORT_NO, RTRVL_GRDCD_NM, PRDLST_CD_NM, LCNS_NO.
-- 결과 코드: INFO-000 정상, INFO-200 데이터 없음(정상 종료로 처리), 그 외 INFO-3xx/5xx/ERROR-* 는 Step 실패 + 메시지 저장.
-- 값 품질: MNFDT·DISTBTMLMT에 "데이터없음", "미표시" 등 비정형 값 존재 → 원문 보관 + 파싱 가능한 경우만 날짜 사용.
-- JSON 래퍼 구조(총 건수·RESULT 위치)는 공식 페이지에 없음 → ③에서 실제 응답으로 확인 후 확정.
-- 인증키 미발급 시: 저장소 `fixtures/i0490/*.json`(샘플 키 응답 또는 수기 작성)으로 대체하고 "미검증" 표시.
+- 선택 파라미터: `CRET_DTM`(등록일), `PRDLST_REPORT_NO`, `CHNG_DT`(해당일 이후 변경분). 날짜는 `YYYYMMDD`만 허용(`2026-12-09`는 ERROR-302).
+- 제약: 1회 최대 1,000건(ERROR-336), 증분 파라미터 없으면 시간당 100회(INFO-320), 06~19시 300회(ERROR-503), 당일 변경분은 19시 이후(INFO-700, 실호출 확인), 증분 조회는 7일 이내(ERROR-303, 실호출 확인). 메타 "호출제한 2000"의 기준 단위는 미확인.
+- 응답 래퍼(실호출 확인): `{"I0490": {"total_count": "<문자열>", "row": [...], "RESULT": {"MSG": "...", "CODE": "INFO-000"}}}`
+  - `total_count`는 문자열. 오류 시 `""`(INFO-100) 또는 `"0"`.
+  - **오류·데이터 없음 응답에는 `row` 키가 없다**(빈 배열 아님). 변환 클래스는 `row` 부재를 0건으로 처리한다.
+  - HTTP 상태는 오류여도 200. 성공 판단은 `RESULT.CODE`로만 한다.
+- 응답 필드: PRDTNM, RTRVLPRVNS, BSSHNM, ADDR, TELNO, BRCDNO, FRMLCUNIT, MNFDT, RTRVLPLANDOC_RTRVLMTHD, DISTBTMLMT, PRDLST_TYPE, IMG_FILE_PATH, PRDLST_CD, CRET_DTM, RTRVLDSUSE_SEQ(자연키), PRDLST_REPORT_NO, RTRVL_GRDCD_NM, PRDLST_CD_NM, LCNS_NO. 모두 문자열.
+- 결과 코드: INFO-000 정상, INFO-200 데이터 없음(정상 종료로 처리), 그 외 INFO-1xx/3xx/4xx/5xx/6xx/700, ERROR-* 는 Step 실패 + 메시지 저장. INFO-700은 19:30 실행에서는 나오지 않아야 하므로 나오면 스케줄 이상으로 본다.
+- 값 품질(실호출 확인):
+  - 빈 값은 `null`이 아니라 `""` (BRCDNO, PRDLST_REPORT_NO, TELNO, LCNS_NO, RTRVLPLANDOC_RTRVLMTHD 등). 규칙 매칭(§7.4 ①②)은 빈 문자열을 "식별자 없음"으로 처리한다.
+  - `CRET_DTM`: `yyyy-MM-dd HH:mm:ss.SSSSSS`(마이크로초 6자리).
+  - `IMG_FILE_PATH`: URL 여러 개를 `", "`로 이어 붙인 문자열.
+  - `MNFDT`·`DISTBTMLMT`: `데이터없음`, `(제조일자) 2025.12.12. ~ 2026.12.09.`(기간), `(제조일자)2026-03-12~2026-09-22`, `소비기한 2027. 5. 21.`, `(소비기한) 2027-11-18`, `(소비기한) 제조일로부터 1년`(상대 기간) 등 형식이 제각각 → 원문 보관 + 변환 클래스에서 정규식으로 파싱 가능한 경우만 날짜(시작~끝) 사용. 상대 기간·파싱 실패는 날짜 없음으로 두고 F05-05에서 전체 LOT 후보 제시.
+- 실제 키 확인(2026-12-11 18시경):
+  - **전체 데이터가 약 400건**(2013~2026 등록, 2026년분 219건)이다. 1,000건 한 페이지에 다 들어온다.
+  - **`total_count`가 실제 행 수보다 1 작다**(`total_count` 398, 실제 399행 / 증분 32, 실제 33행). 페이지 루프는 `total_count`로 끝을 정하지 않는다. **받은 행 수 < 페이지 크기이거나 INFO-200이면 종료**한다. 수집 건수 지표도 받은 행 수로 센다.
+  - 범위를 넘는 요청(`399/403`)은 INFO-200, `5/1`은 ERROR-334.
+  - 행 순서는 `RTRVLDSUSE_SEQ`·`CRET_DTM` 어느 쪽으로도 정렬되어 있지 않다 → 순서에 기대지 않고 자연키 upsert만으로 멱등을 보장한다.
+  - 증분(`CHNG_DT=20261204`) 결과에 7월 등록 공고도 섞여 온다 → 오래된 공고도 변경될 수 있으므로 내용 해시 비교(F05-01)가 필요하다.
+  - 빈 값 비율(399행): BRCDNO 167, PRDLST_REPORT_NO 199, MNFDT `데이터없음` 190, DISTBTMLMT 38. 규칙 매칭(바코드·품목제조보고번호)으로 잡을 수 있는 공고는 절반 정도라 AI 매칭이 필요하다.
+  - `RTRVL_GRDCD_NM` 값: `1등급` 139, `2등급` 77, `3등급` 173, `""` 8, `자율회수` 2.
+- fixture: `fixtures/i0490/responses.json` (실제 응답 10케이스: 샘플 키 7 + 발급 키 3). 케이스 목록과 미검증 항목은 `fixtures/i0490/README.md`.
+- 미검증: ERROR-336(1,000건 초과)은 전체 데이터가 1,000건보다 적어 재현되지 않았다(`1/1001`도 INFO-000). 메타 "호출제한 2000"의 단위.
 
 ---
 
@@ -557,15 +583,73 @@ erDiagram
 | 화면 ID | 화면 | 액터 | 주요 행동·전환 | 상태 처리 |
 |---|---|---|---|---|
 | SCR-01 | 로그인 | 전체 | 로그인 → SCR-02 | 오류: 인증 실패 메시지 |
-| SCR-02 | 대시보드 | 전체(카드 권한별) | 카드 클릭 → 상세 화면 | 로딩 스켈레톤, 데이터 없음 "0건", 최신성 경고 배지 |
+| SCR-02 | 대시보드 | 전체(카드 권한별) | 카드 클릭 → 초기 필터를 적용한 상세 목록(§9.1) | 로딩 스켈레톤, 데이터 없음 "0건", 카드별 원천 기준 시각, 최신성 경고 배지 |
 | SCR-03 | 재고 조회 | 재고·품질·관리자 | 필터(사업장/품목/LOT), 행 → SCR-06 | 빈 결과 안내, 원천 기준 시각 표시 |
-| SCR-04 | 소비기한 임박 | 재고관리 | N일 선택, CSV 다운로드(COULD) | 만료/임박 구분 색 |
-| SCR-05 | 재고 변동·이동 불일치 | 재고관리 | 탭: 변동 이력 / 불일치 목록 | OVERDUE·MISMATCH 배지 |
-| SCR-06 | LOT 추적 | 재고·품질 | LOT 입력 → 역/정추적 트리, 납품처 표 | LOT 없음, 추적 결과 없음 |
-| SCR-07 | 회수 공고 목록·상세 | 품질관리 | 상세: 원문·AI 요약·후보 검토·수동 검색·[AI 영향 분석](SHOULD)·[회수 건 등록] | AI_FAILED 경고, 후보 없음, AI 응답 대기 스피너(타임아웃 30s) |
-| SCR-08 | 회수 건 목록·상세 | 품질관리 | LOT 확정, 납품처 회수량 입력, 차단 요청, 상태 변경 | 상태 전이 불가 버튼 비활성, 미확인 수량 표기 |
+| SCR-04 | 소비기한 임박 | 재고관리·관리자(읽기 전용) | N일 선택, CSV 다운로드(COULD) | 만료/임박 구분 색 |
+| SCR-05 | 재고 변동·이동 불일치 | 변동: 재고관리 / 불일치: 재고관리·관리자(읽기 전용) | 탭: 변동 이력 / 불일치 목록 | OVERDUE·MISMATCH 배지 |
+| SCR-06 | LOT·납품 추적 | 재고·품질·관리자(읽기 전용) | LOT 입력 → 역/정추적 트리, 납품처 표 | LOT 없음, 추적 결과 없음 |
+| SCR-07 | 회수 공고 목록·상세 | 품질관리·관리자(읽기 전용) | 상세: 원문·AI 요약·후보 검토·수동 검색·[AI 영향 분석](SHOULD)·[회수 건 등록] | AI_FAILED 경고, 후보 없음, AI 응답 대기 스피너(타임아웃 30s) |
+| SCR-08 | 회수 건 목록·상세 | 품질관리·관리자(읽기 전용) | LOT 확정, 납품처 회수량 입력, 차단 요청, 상태 변경 | 상태 전이 불가 버튼 비활성, 미확인 수량 표기 |
 | SCR-09 | 보고서 | 품질·관리자 | 일자별 PDF 다운로드 | 생성 실패 표시 |
 | SCR-10 | 운영(배치·파일·오류) | 관리자 | Job 이력, 파일 상태, 오류 행, 수동 실행, 재처리 | 실행 중 버튼 비활성 |
+
+### 9.1 대시보드 카드와 상세 목록
+
+| 카드 | 노출 역할 | 도착 화면 | 초기 필터와 집계 단위 |
+|---|---|---|---|
+| 재고 요약 | 재고관리·품질관리·관리자 | SCR-03 재고 조회 | 카드의 사업장·품목 범위, 집계 수준(사업장별·품목별·LOT별), 잔량 0 포함 여부를 유지한다. 전체 요약은 전체 범위로 열고 조회 결과 행을 센다. 재고 수량 합계가 있으면 건수와 별도 지표로 표시한다. |
+| 소비기한 임박 | 재고관리·관리자 | SCR-04 소비기한 임박 | 카드와 같은 사업장·기준일·기간을 적용한다. 기준일부터 기준일+N일(기본 30일)까지의 LOT 행을 센다. 이미 만료된 LOT은 별도로 표시하고 임박 건수에서 제외한다. |
+| 이동 불일치 | 재고관리·관리자 | SCR-05 불일치 탭 | 카드와 같은 사업장 범위에서 `MISMATCH` 또는 `OVERDUE`인 이동 건을 센다. 같은 이동 건은 한 번만 센다. |
+| 신규 공고 | 품질관리·관리자 | SCR-07 공고 목록 | 최초 수집 시각(`first_seen_at`) 기준으로 공고를 센다. 기본 기간은 오늘 포함 최근 7일(KST)로, 6일 전 00:00부터 카드 조회 기준 시각까지다. 기존 공고의 수정은 집계에서 제외한다. 클릭 시 계산된 시작·종료 시각을 그대로 넘긴다. |
+| 검토 대기 | 품질관리·관리자 | SCR-07 공고 목록 | `PENDING` 후보가 하나 이상 있는 공고만 표시한다. 대기 후보가 여러 개여도 공고 한 건으로 센다. |
+
+- 관리자는 임박·불일치·공고 상세를 읽기 전용으로 조회하고 필터를 변경할 수 있다. 공고 후보 검토·수동 추가·AI 분석 요청·회수 건 등록은 품질관리 담당자에게만 제공한다.
+- 카드 건수 아래와 상세 목록 상단의 필터 또는 전체 건수 옆에 실제 `dataAsOf`를 표시한다. 원천이 다르면 각 카드에 해당 원천의 기준 시각을 표시한다.
+- 목록 진입 시 초기 필터를 유지한 채 최신 데이터의 `total`과 `dataAsOf`를 표시한다. 배치 갱신 또는 후보 검토 등 집계에 영향을 주는 변경으로 목록 기준 시각이 카드보다 최신이고 건수가 달라졌다면 전체 건수 옆에 `데이터가 갱신되어 카드 12건 → 현재 14건`처럼 안내한다.
+
+### 9.2 역할별 메뉴와 화면 이동
+
+| 역할 | 메뉴 | 주요 흐름 |
+|---|---|---|
+| 재고관리 담당자 | 대시보드, 재고 조회, 소비기한 임박, 재고 변동·이동 불일치(두 탭), LOT·납품 추적 | 재고 조회에서 행 선택 → LOT 추적. 임박·불일치 카드는 각각 임박 목록과 불일치 탭으로 이동. |
+| 품질관리 담당자 | 대시보드, 재고 조회, LOT·납품 추적, 회수 공고, 회수 건, 보고서 | 신규 공고·검토 대기 카드 → 공고 목록 → 공고 상세 → 후보의 LOT 추적 → 같은 후보로 복귀 → 후보 채택 → 회수 건 등록 → 생성된 회수 건 상세. |
+| 시스템 관리자 | 대시보드, 재고 조회, 소비기한 임박, 이동 불일치, LOT·납품 추적, 회수 공고, 회수 건, 보고서, 운영 | 운영에서 Job 이력 → 관련 파일 → 오류 행 → 재처리 결과. 임박·불일치·LOT 추적·공고·회수 건은 읽기 전용. |
+
+세 역할 모두 로그인 성공 후 대시보드로 이동한다. 상세에서 목록으로 복귀하면 이전 필터와 페이지를 복원한다. 로그아웃과 세션 만료 시 로그인 화면으로 이동한다.
+
+### 9.3 기본 와이어프레임
+
+```text
+SCR-01 [Safeoo] [아이디] [비밀번호] [로그인] / 인증 실패 안내
+공통   [Safeoo] [역할별 메뉴] [사용자] [로그아웃]
+SCR-02 [권한별 카드: 건수 / 원천 기준 시각 / 최신성 경고]
+SCR-03 [사업장 / 품목 / LOT / 잔량 0 포함] → [전체 건수 / 기준 시각 / 재고 표 / 페이지]
+SCR-04 [사업장 / 기준일 / N일] → [임박 건수 / 기준 시각 / 임박 표 / 페이지] [만료 표 / 페이지]
+SCR-05 [변동 이력 / 이동 불일치] → [탭별 필터 / 목록 / 페이지]
+SCR-06 [이전 화면 / 품목 / LOT / 추적 방향] → [추적 트리 / LOT 상세] → [납품처 / 기간 / 출고·반품 이력]
+SCR-07 [기간 / 매칭 상태 / 검토 상태 / 공고 목록] → [원문 / AI 요약 / 후보 / LOT 추적]
+       품질관리 전용 [채택 / 기각 / 수동 추가 / AI 영향 분석 / 회수 건 등록]
+SCR-08 [회수 건 목록] → [진행 상태 / 대상 LOT / 사업장 재고 / 납품처 회수량 / 차단 상태]
+       품질관리 전용 [LOT 확정 / 회수량 저장 / 상태 변경 / 차단 요청]
+SCR-09 [조회 기간] → [보고서 일자 / 생성 상태 / 실패 안내 / PDF 다운로드]
+SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
+       [Job 수동 실행] [재처리] 동일 Job 실행 중에는 해당 버튼 비활성
+```
+
+### 9.4 화면별 데이터·필터 및 ④ ERD 인계
+
+| 화면 | 접근 | 필요한 데이터 | 필터와 동작 | ④ ERD 검토 |
+|---|---|---|---|---|
+| SCR-01 로그인 | 공개 | 아이디·비밀번호 입력, 인증 실패 안내 | 성공 → 대시보드 | 사용자명 유일성, 역할, 비밀번호 해시 |
+| SCR-02 대시보드 | 세 역할, 카드별 권한 §9.1 | 카드별 건수·원천 기준 시각·최신성 경고, 사업장별 최종 파일·거래 시각 및 누락 상태 | 카드 → 초기 필터가 적용된 상세 목록 | 사업장과 수신 상태 연결, 원천별 기준 시각 산정 |
+| SCR-03 재고 조회 | 세 역할 | 사업장·품목·LOT·잔량·소비기한, 전체 건수·기준 시각 | 사업장·품목·LOT, 잔량 0 포함, 사업장별·품목별·LOT별 집계. 행 → LOT 추적 | 사업장×LOT 잔량 키, LOT과 품목 관계 |
+| SCR-04 소비기한 임박 | 재고관리·관리자(읽기 전용) | 사업장·품목·LOT·소비기한·잔량, 임박 건수·기준 시각. 만료 목록은 별도 표시 | 사업장·기준일·N일(기본 30일) | 소비기한과 사업장별 잔량 연결 |
+| SCR-05 변동·불일치 | 변동은 재고관리만, 불일치는 재고관리·관리자(읽기 전용) | 변동은 거래 시각·유형·수량·LOT·사업장. 불일치는 이동 번호·출발/도착 사업장·LOT·출고/입고 수량·상태·전체 건수·기준 시각 | 변동은 사업장·LOT·기간. 불일치는 사업장·MISMATCH/OVERDUE. 관리자에게 불일치 탭만 표시 | 거래의 LOT·사업장·시각, 이동 식별 키와 출발/도착 사업장, 사업장 필터의 적용 방향 |
+| SCR-06 LOT·납품 추적 | 세 역할, 관리자 읽기 전용 | 원재료·완제품 LOT 트리, 생산번호·공급사·입고·사업장 이동, 납품처별 출고·반품 | 품목·LOT·정/역추적, 납품처·기간. 이전 화면으로 복귀 | LOT 번호의 유일 범위, 생산 계보 키, 공급사·납품처와 거래 관계 |
+| SCR-07 회수 공고 | 품질관리·관리자(읽기 전용) | 공고 원문·최초 수집 시각·매칭 상태·AI 요약, 후보 품목·근거·신뢰도·검토 상태 | 기간·매칭 상태·후보 상태. 후보 → LOT 추적 → 같은 후보로 복귀. 품질관리만 후보 검토·수동 추가·AI 분석·회수 건 등록 | 외부 공고 식별자, 최초 수집 시각, 공고→후보→품목 관계, 검토자·시각 |
+| SCR-08 회수 건 | 품질관리·관리자(읽기 전용) | 회수 건·연결 공고·진행 상태, 대상 LOT·사업장 재고, 납품처별 출고·확인 회수량, 차단 요청 상태 | 목록에서 회수 건 선택. 등록 성공 → 해당 상세. 품질관리만 LOT 확정·회수량 저장·상태 변경·차단 요청. 목록 추가 필터는 미정 | 회수 건과 공고·채택 후보·LOT 관계, 사업장/납품처 대상, 미확인 수량과 확인된 0 구분, 차단 상태 |
+| SCR-09 보고서 | 품질관리·관리자 | 보고서 일자·생성 상태·실패 안내·PDF 다운로드 | 조회 기간 | 보고서 유형×일자 유일성, 파일 및 생성 Job 연결 |
+| SCR-10 운영 | 관리자 | Job 실행 시각·상태·처리량·실패 원인, 파일·사업장·처리 상태, 오류 행 번호·코드·메시지, 재처리 결과 | Job명·파일 상태·파일 ID·오류 상태. Job → 관련 파일 → 오류 행 → 재처리 결과 | 실행 ID→파일→오류 연결, 원본과 재처리 실행 결과 연결 |
 
 프론트엔드: Spring Boot 정적 리소스로 제공하는 HTML/CSS/JS(ES6+, fetch + async/await), 화면당 HTML 1개 + 공통 `app.js`(fetch 래퍼·오류 처리·권한 메뉴). (DEC-005)
 
@@ -576,13 +660,16 @@ erDiagram
 ### 10.1 공통
 - Base `/api`, JSON(UTF-8). 인증: Spring Security 세션(JSESSIONID, HttpOnly, SameSite=Lax) + CSRF 토큰(쿠키→헤더).
 - 페이지: `?page=0&size=50`(최대 200) → `{ "content": [...], "page":0, "size":50, "total": 1234 }`
-- 응답 메타(조회 API): `"dataAsOf": "2026-12-14T09:30:00+09:00"`(원천 기준 시각).
+- 응답 메타(조회 API): `"dataAsOf": "2026-12-14T09:30:00+09:00"`(원천 데이터 기준 시각). 대시보드는 카드별 값과 해당 원천의 `dataAsOf`를 반환한다. 상세 목록은 실제 조회에 사용한 기준 시각을 반환한다. 검토 대기 카드와 해당 공고 목록은 같은 기준으로 `dataAsOf`를 계산한다. 배치 갱신뿐 아니라 후보의 추가·검토 등 `PENDING` 공고 집계에 영향을 주는 변경의 반영 시각을 포함한다.
+- §9.1의 카드 건수와 연결된 목록의 `total`은 같은 권한 범위·초기 필터·`dataAsOf`에서 일치해야 한다. `total`은 페이지 분할 전 전체 건수다. 임박 목록에 만료 LOT을 함께 표시하는 경우 임박 `total`은 별도로 유지한다. 같은 기준 시각에서 건수가 다르면 정합성 오류로 검증한다.
+- 상세 목록은 최신 데이터로 조회한다. 최초 진입 때 카드의 필터를 유지하고, 목록의 `dataAsOf`가 더 최신이며 `total`이 달라지면 §9.1의 갱신 안내를 표시한다.
 - 오류: `{ "code": "VALIDATION_FAILED", "message": "...", "details": [...], "traceId": "..." }`
 
 | 오류 코드 | HTTP | 의미 |
 |---|---|---|
 | AUTH_REQUIRED | 401 | 미인증 |
 | FORBIDDEN | 403 | 권한 없음 |
+| CSRF_INVALID | 403 | CSRF 토큰 누락 또는 불일치 |
 | NOT_FOUND | 404 | 대상 없음 |
 | VALIDATION_FAILED | 400 | 입력 오류 |
 | INVALID_STATE | 409 | 허용되지 않는 상태 전이 / 이미 검토됨 |
@@ -590,34 +677,78 @@ erDiagram
 | AI_UNAVAILABLE | 503 | LLM 실패·비활성 (수동 기능 안내) |
 | EXTERNAL_API_FAILED | 502 | I0490 실패 |
 
+#### 성공 응답과 오류 처리
+
+- 페이징 응답은 최상위에 `content`, `page`, `size`, `total`, `dataAsOf`를 둔다. 대시보드 응답은 카드별 건수·`dataAsOf`·초기 필터를 제공한다. 초기 필터의 키와 값은 연결 목록의 쿼리 파라미터와 일치시킨다.
+- 후보 검토 성공은 변경된 후보 상태를 반환한다. 회수 건 등록은 `201`과 `caseId`를 반환한다. 비동기 Job 실행·재처리는 `202`와 상태 조회에 사용할 실행 ID를 반환한다.
+- PDF 다운로드 성공은 `application/pdf`와 `Content-Disposition` 파일명을 반환한다. 실패에는 공통 JSON 오류 형식을 사용한다.
+- 빈 목록은 `200`, `content: []`, `total: 0`을 반환한다. 상세 대상이 없으면 `404 NOT_FOUND`를 반환하고 목록 복귀를 안내한다. `400 VALIDATION_FAILED`는 `details`에 `field`와 `message`를 담고 화면은 입력을 유지한다.
+- 공고의 저장 상태가 `AI_FAILED`면 상세 조회는 `200`을 반환한다. 화면은 경고를 표시하고 품질관리 담당자에게 수동 검색을 제공한다. 요청형 AI 분석의 `503 AI_UNAVAILABLE`은 공고 상세를 유지하고 품질관리 담당자에게 수동 기능을 안내한다.
+
+| 409 발생 요청 | 재조회 대상 | 화면 처리 |
+|---|---|---|
+| 후보 채택·기각 또는 채택 후보 부족으로 회수 건 등록 실패 (`INVALID_STATE`) | `GET /api/notices/{id}/candidates` | 같은 공고에서 최신 후보 상태와 가능한 작업을 표시한다. |
+| 회수 건 상태 변경 (`INVALID_STATE`) | `GET /api/recalls/{id}` | 같은 회수 건에서 최신 상태와 가능한 전이를 표시한다. |
+| Job 실행·재처리 (`JOB_ALREADY_RUNNING`) | 해당 Job 최신 실행 상태. 파일 단위 재처리는 선택한 파일 상태도 조회 | 탭·필터를 유지한다. 실행 중에는 버튼을 비활성화하고 종료 상태 확인 후 다시 활성화한다. |
+
+409 처리 시 변경 요청은 화면에서 사용자가 다시 선택할 때 전송한다.
+
+#### 페이징과 기본 정렬
+
+페이징 목록은 `page=0`, 기본 `size=50`, 최대 `size=200`을 적용한다. 권한과 필터를 적용한 전체 건수를 `total`로 반환한다. 필터 또는 페이지 크기 변경 시 첫 페이지로 이동하고, 상세에서 목록으로 돌아올 때 필터와 페이지를 복원한다.
+
+| 대상 | 적용 범위 | 기본 정렬 (↑ 오름차순, ↓ 내림차순) |
+|---|---|---|
+| SCR-02 대시보드 | 미적용 | 재고 요약 → 임박 → 불일치 → 신규 공고 → 검토 대기 중 허용된 카드 |
+| SCR-03 재고 | 적용 | 사업장 코드 ↑, 품목 코드 ↑, LOT 번호 ↑, LOT ID ↑. 집계는 해당 사업장·품목 키 ↑ |
+| SCR-04 임박·만료 | 각각 적용 | 임박은 소비기한 ↑, 만료는 소비기한 ↓. 동률은 사업장 코드 ↑, 품목 코드 ↑, LOT ID ↑ |
+| SCR-05 변동·불일치 | 각각 적용 | 변동은 거래 발생 시각 ↓, 거래 ID ↓. 불일치는 출고 시각 ↓, 이동 건 식별 키 ↑(④ 확정) |
+| SCR-06 추적·납품 | 추적 트리 미적용, 납품 이력 적용 | 트리는 생산·이동 관계 순. 납품 이력은 거래 발생 시각 ↓, 거래 ID ↓ |
+| SCR-07 공고·후보 | 공고 목록 적용, 상세 후보 미적용 | 공고는 최초 수집 시각 ↓, 공고 ID ↓. 후보는 대기 우선, 신뢰도 ↓(값 없음은 뒤), 후보 ID ↑ |
+| SCR-08 회수 건 | 목록 적용, 상세 목록 미적용 | 회수 건은 등록 시각 ↓, 회수 건 ID ↓. 상세는 LOT 번호 ↑, 납품처 코드 ↑, 차단 요청 시각 ↓ |
+| SCR-09 보고서 | 적용 | 보고서 일자 ↓, 보고서 ID ↓ |
+| SCR-10 Job·파일·오류 | 각각 적용 | Job은 시작 시각 ↓, 실행 ID ↓. 파일은 수신 시각 ↓, 파일 ID ↓. 오류는 선택 파일의 행 번호 ↑, 오류 ID ↑ |
+
+#### 인증과 CSRF
+
+- 로그인 성공 후 `GET /api/auth/me`로 사용자 ID·이름·역할을 읽고 메뉴를 구성한다. 로그인 실패는 로그인 화면에 표시한다. 보호 API의 `401 AUTH_REQUIRED`는 로그인 화면으로 이동하고, `403 FORBIDDEN`은 접근 제한을 안내한다. 메뉴·버튼 권한과 별도로 API에서 역할을 검사한다.
+- 최초 진입과 로그인 전에 공개 `GET /api/auth/csrf`로 토큰을 발급한다. 서버는 토큰을 생성해 `204`, `Set-Cookie: XSRF-TOKEN=…`, `Cache-Control: no-store`로 응답한다.
+- 공통 `app.js`는 동일 출처의 `POST`·`PUT`·`PATCH`·`DELETE` 요청 직전에 `XSRF-TOKEN` 쿠키를 읽어 `X-XSRF-TOKEN` 헤더로 전송한다. 로그인·로그아웃도 CSRF 검증 대상이다. 토큰 쿠키는 스크립트에서 읽을 수 있게 하고, 세션 쿠키 `JSESSIONID`는 `HttpOnly`와 `SameSite=Lax`를 사용한다.
+- 로그인·로그아웃 성공 직후 CSRF 발급 API를 다시 호출하고 새 토큰을 받은 뒤 이동한 화면을 초기화한다.
+- 토큰 누락·불일치에는 `403 CSRF_INVALID`를 반환한다. 세션이 유효하면 토큰을 새로 발급하고 기존 입력을 유지한 채 재실행을 안내한다. 세션이 만료됐으면 로그인 화면으로 이동한다.
+
 ### 10.2 엔드포인트
 
 | 메서드·경로 | 기능 | 권한 |
 |---|---|---|
-| POST `/api/auth/login` `{username,password}` / POST `/api/auth/logout` / GET `/api/auth/me` | F08 | 공개/인증 |
-| GET `/api/inventory?siteCode&itemCode&lotNo&page` | F03-01/02 | INV,QA,ADM |
-| GET `/api/inventory/summary?groupBy=site|item` | F03-01 | INV,QA,ADM |
-| GET `/api/inventory/expiring?days=30&siteCode` | F03-03 | INV,QA,ADM |
-| GET `/api/inventory/movements?lotNo&siteCode&from&to` | F03-04 | INV,QA,ADM |
-| GET `/api/transfers?status=MISMATCH,OVERDUE` | F03-05 | INV,QA,ADM |
+| GET `/api/auth/csrf` | F08, 토큰 발급 | 공개 |
+| POST `/api/auth/login` `{username,password}` | F08, 세션 생성 | 공개·CSRF 검증 |
+| POST `/api/auth/logout` | F08, 세션 종료 | 인증·CSRF 검증 |
+| GET `/api/auth/me` | F08, 사용자 ID·이름·역할 | 인증 |
+| GET `/api/inventory?siteCode&itemCode&lotNo&includeZero&page&size` | F03-01/02 | INV,QA,ADM |
+| GET `/api/inventory/summary?groupBy=site 또는 item&siteCode&itemCode&includeZero&page&size` | F03-01 | INV,QA,ADM |
+| GET `/api/inventory/expiring?days=30&siteCode&baseDate&status&page&size` | F03-03 | INV,ADM |
+| GET `/api/inventory/movements?lotNo&siteCode&from&to&page&size` | F03-04 | INV |
+| GET `/api/transfers?status=MISMATCH,OVERDUE&siteCode&page&size` | F03-05 | INV,ADM |
 | GET `/api/freshness` | F03-06 | 인증 |
 | GET `/api/trace/lots/{lotNo}?itemCode&direction=backward|forward` | F04-01/02 | INV,QA,ADM |
-| GET `/api/trace/deliveries?customerCode&lotNo&from&to` | F04-03 | INV,QA,ADM |
-| GET `/api/notices?matchStatus&from&to&page` / GET `/api/notices/{id}` | F05-02 | QA,ADM |
+| GET `/api/trace/deliveries?customerCode&lotNo&from&to&page&size` | F04-03 | INV,QA,ADM |
+| GET `/api/notices?matchStatus&from&to&firstSeenFrom&firstSeenTo&candidateStatus&page&size` / GET `/api/notices/{id}` | F05-02 | QA,ADM |
 | GET `/api/notices/{id}/candidates` | F06-02 | QA,ADM |
 | POST `/api/candidates/{id}/review` `{decision:"ACCEPT"|"REJECT", comment}` | F06-04 | QA |
 | POST `/api/notices/{id}/candidates` `{itemCode}` (수동 추가) | F06-05 | QA |
 | GET `/api/items/search?q&type` | F06-05 | QA,ADM |
 | POST `/api/notices/{id}/ai-analysis` `{question?}` | F06-03 | QA |
 | POST `/api/recalls` `{noticeId, candidateIds[]}` → `{caseId}` | F05-04 | QA |
-| GET `/api/recalls` / GET `/api/recalls/{id}` (LOT·대상·차단요청 포함) | F05-05/07 | QA,ADM |
+| GET `/api/recalls?page&size` / GET `/api/recalls/{id}` (LOT·대상·차단요청 포함) | F05-05/07 | QA,ADM |
 | PUT `/api/recalls/{id}/lots` `{lotIds[]}` | F05-05 | QA |
 | PATCH `/api/recalls/{id}/status` `{status}` | F05-07 | QA |
 | PATCH `/api/recalls/{id}/targets/{targetId}` `{confirmedReturnedQty}` | F05-07 | QA |
 | POST `/api/recalls/{id}/block-requests` `{siteCodes[]}` | F05-06 | QA |
-| GET `/api/reports?from&to` / GET `/api/reports/{id}/file` | F09-02 | QA,ADM |
+| GET `/api/reports?from&to&page&size` / GET `/api/reports/{id}/file` | F09-02 | QA,ADM |
 | GET `/api/ops/dashboard` | F07-01 | 인증(역할별 필드) |
-| GET `/api/ops/jobs?name&page` / GET `/api/ops/files?status` / GET `/api/ops/errors?fileId&status` | F07-02 | ADM |
+| GET `/api/ops/jobs?name&page&size` / GET `/api/ops/files?status&jobExecutionId&page&size` / GET `/api/ops/errors?fileId&status&page&size` | F07-02 | ADM |
+| GET `/api/ops/jobs/{executionId}` / GET `/api/ops/files/{fileId}` | F07-02, 실행·파일 상태 조회 | ADM |
 | POST `/api/ops/jobs/{jobName}/run` / POST `/api/ops/errors/reprocess` `{fileId?}` | F07-03, F02-06 | ADM |
 
 응답 예 – `GET /api/notices/{id}/candidates`:
@@ -629,12 +760,18 @@ erDiagram
   "aiGenerated": true }
 ```
 
+임박 조회의 `status` 기본값은 `EXPIRING`이다. `EXPIRED`는 같은 기준일 이전에 만료된 LOT을 별도 페이지로 조회한다.
+
+납품 이력의 `lotNo` 필터는 §8.2의 품목 코드가 포함된 전사 유일 LOT 번호를 사용한다. 사업장 간 이동 후에도 같은 LOT 번호로 조회한다.
+
+공고 목록의 `firstSeenFrom`·`firstSeenTo`는 오프셋을 포함한 시각으로 받아 `first_seen_at`에 양 끝을 포함해 적용한다. `candidateStatus=PENDING`은 해당 상태 후보가 하나 이상 있는 공고를 조회하며 `total`은 공고 단위로 계산한다.
+
 ### 10.3 Batch Job·Step (DEC-007)
 
 | Job | 파라미터 | Step | 유형 | 재시작·트랜잭션 |
 |---|---|---|---|---|
 | `fileScanJob` | runAt | scanStep | Tasklet | `.done` 검사·해시·행수 → `ingest_file` 등록, 파일별 ingest Job 순차 실행 |
-| `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer: `INSERT IGNORE` txn → 영향행 1인 건만 balance UPSERT·genealogy·transfer 갱신(같은 트랜잭션). 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
+| `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer(chunk 하나 = 한 트랜잭션, 판정 후 INSERT): ① 같은 거래 ID의 기존 거래를 조회해 `content_hash` 비교, 같으면 중복(`dup_rows`+1), 다르면 `TXN_CONFLICT` 격리(chunk 안 중복 ID 포함) ② 관련 `(site_id, lot_id)` 잔량을 `FOR UPDATE`로 조회하고 파일 줄 순서대로 누적, 음수가 되는 행은 `NEGATIVE_STOCK` 격리하고 누적에서 제외 ③ 통과한 행만 `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING` ④ 돌려받은 행만 `(site_id, lot_id)`별 합산해 balance UPSERT(`ON CONFLICT … DO UPDATE`)·genealogy·transfer 갱신. 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
 | | | finalizeStep | Tasklet | 집계 카운트, 상태 확정, archive 이동 |
 | `reconciliationJob` | runAt | transferMatchStep → freshnessStep | Tasklet | 재실행 안전(상태 재계산) |
 | `recallNoticeJob` | runDate | fetchStep(Tasklet, 페이지 루프, 원문 staging) → upsertStep(Chunk) → ruleMatchStep → aiSummaryStep(Chunk 10, fault-tolerant, skip 시 AI_FAILED) → aiMatchStep → pdfReportStep | 혼합 | Step 간 전달은 ExecutionContext promotion(신규·변경 공고 ID 목록, 수집 건수). `report` UNIQUE(type,date)로 PDF 재생성 시 덮어쓰기 |
@@ -645,11 +782,20 @@ erDiagram
 ### 10.4 AI 계약 (Spring AI) – DEC-008
 - 구성(R-14): `controller`(요청 수신) / `ai.tool`(`ItemSearchTool`, `PurchaseHistoryTool`, `LotTraceTool`, `InventoryTool` – 읽기 전용, Service 위임) / `service` / `dao`(MyBatis) / `ai.config`(ChatClient·모델 설정) / `prompts/*.st`(버전 관리).
 - **AI-SUM (F06-01)** 입력: 공고 필드(PRDTNM, RTRVLPRVNS, BSSHNM, PRDLST_TYPE, MNFDT, DISTBTMLMT, RTRVL_GRDCD_NM). 출력 JSON:
-  `{ "summary": "2문장 이내", "hazardType": "미생물|이물|화학|표시기준|기타", "keyIdentifiers": {"productName":"", "manufacturer":"", "mfgDate":null, "expiry":null}, "severityHint": "높음|중간|낮음" }`
+  `{ "summary": "2문장 이내", "hazardType": "미생물|이물|화학|표시기준|영업·신고 위반|기타", "keyIdentifiers": {"productName":"", "manufacturer":"", "mfgDate":null, "expiry":null}, "severityHint": "높음|중간|낮음" }`
+  - `hazardType`: 사유가 여러 개면 건강 위해(미생물·이물·화학)를 우선하고, `영업·신고 위반`은 그것만 있을 때 쓴다(팀 결정 2026-12-11).
+  - `severityHint`: AI가 정한다(팀 결정 2026-12-11). 프롬프트 규칙은 1등급=높음, 2등급=중간, 3등급=낮음이다. 등급이 비었거나 `자율회수`이면 회수 사유로 판단한다.
 - **AI-MATCH (F06-02)** 입력: 공고 요약 + 원문 핵심 필드. Tool: `searchProducts(keyword)`, `searchMaterials(keyword, supplierName)`, `getPurchaseHistory(itemCode)`. 출력 JSON: `{ "candidates":[{"itemCode":"", "confidence":0.0~1.0, "evidence":"Tool 결과 인용"}], "noMatchReason": null }` (최대 5개). 서버 검증: itemCode ∈ Tool 결과, confidence 범위, 실패 시 1회 재요청 후 AI_FAILED.
 - **AI-IMPACT (F06-03, SHOULD)**: Tool 연쇄 `getLots(itemCode)` → `getInventory(lotIds)` → `getDeliveries(lotIds)`, 최종 응답은 Tool 결과 수치만 인용.
 - 공통: temperature 0~0.2, 타임아웃 30s, 응답 JSON 스키마 검증(BeanOutputConverter), 모든 호출 `ai_call_log` 기록, 비활성 플래그 `safeoo.ai.enabled=false` 시 수동 경로만.
-- 모델·제공자: Spring AI OpenAI 호환 스타터, 모델명·base-url 설정값. **키 제공 경로(개인 키 / 공용 게이트웨이) 검증 필요.**
+- 모델·제공자(③ 확인, 2026-12-11): SSAFY GMS(OpenAI 호환 게이트웨이). base-url `https://gms.ssafy.io/gmsapi/api.openai.com/v1`, 키는 팀원 개인 GMS 키를 `.env`로 주입. 기본 모델 `gpt-4.1-mini`(대체 `gpt-4o-mini`). 확인한 기능: Chat Completions, `response_format: json_schema`(strict), Tool Calling(`tools`/`tool_calls`).
+- 측정(③ 스모크, gpt-4.1-mini, 실제 공고 5건): AI-SUM 스키마 통과 5/5, 지연 2.7~3.2s, 1건당 입력 약 470·출력 약 100 토큰. Tool Calling 1회 1.4s. 결과: `docs/ai/eval/2026-12-11_ai-sum_v0_smoke.json`.
+- 프롬프트·스키마: `docs/ai/prompts/ai-sum_v0.st`·`ai-sum_v1.st`(현행)·`ai-match_v0.st`, `docs/ai/schemas/*.schema.json`. ⑤ 환경 구축 후 `src/main/resources/prompts/`로 옮긴다.
+- 프롬프트 버전별 결과(§12.4 기록):
+  - v0 → v1 변경: 요약에서 날짜 제외. v0에서는 소비기한을 "~까지 회수된다"로 잘못 서술한 사례가 1건 있었다. 위해 유형에 `영업·신고 위반`을 추가하고 유형별 정의를 넣었다. 등급이 없거나 `자율회수`일 때 규칙을 정했다.
+  - v1 평가(gpt-4.1-mini, 실제 공고 40건): 25건은 최신 공고, 8건은 영업·신고 위반 공고, 7건은 등급이 비었거나 `자율회수`인 공고다. 결과는 스키마 통과 40/40, 호출 실패 0, 요약 내 날짜 0건, 등급-심각도 불일치 0건, 지연 평균 2.61s·p95 3.72s·최대 4.55s. 결과 파일은 `docs/ai/eval/2026-12-11_ai-sum_v1_eval40.json`.
+  - 남은 개선점: 문장 끝이 "~된다"와 "~됩니다"로 섞인다.
+- `keyIdentifiers.mfgDate`·`expiry`는 원문 문자열이며 날짜가 아니다. LOT 선택(F05-05)에는 AI 값이 아니라 §8.5 변환 클래스의 파싱 결과를 쓴다.
 
 ### 10.5 PDF 계약
 - 템플릿: HTML(문자열 템플릿) → Jsoup으로 XHTML 정규화 → Openhtmltopdf 렌더링, 한글 폰트(Nanum Gothic, OFL) 임베드.
@@ -668,13 +814,13 @@ erDiagram
 |---|---|---|
 | 언어·런타임 | Java 17, Spring Boot 3.x, Maven | 팀 공통 역량, LTS 버전 |
 | 배치 | Spring Batch 5, Spring Scheduler | 대용량 증분 적재, 재시작, 주기 실행 |
-| 데이터 접근 | MyBatis | 적재·조회 SQL을 직접 제어(`INSERT IGNORE`, UPSERT) |
-| DB | MySQL 8.4 + Flyway(DDL 버전 관리) | 팀 공통 RDBMS / 팀 스키마 동기화 |
+| 데이터 접근 | MyBatis | 적재·조회 SQL을 직접 제어(`ON CONFLICT`, `RETURNING`) |
+| DB | PostgreSQL 18 + Flyway(DDL 버전 관리) | 멱등 적재(`ON CONFLICT`·`RETURNING`), 트랜잭션 DDL (DEC-019) / 팀 스키마 동기화 |
 | AI | Spring AI (OpenAI 호환), Jackson | Spring 기반 LLM·Tool Calling 지원, 벤더 비종속 |
 | PDF·HTML | Openhtmltopdf, Jsoup | HTML 템플릿 기반 PDF, 공고 HTML 정제 |
 | 프론트 | HTML/CSS/JS(fetch), Spring Boot 정적 제공 | 빌드 도구 불필요, 2주 일정 |
 | Simulator | Python 3.11+ (표준 라이브러리 + Faker 선택) | 데이터 생성 스크립트에 적합 |
-| 실행 환경 | 로컬 + Docker Compose(MySQL) | 비용 0, 3인 동일 환경 |
+| 실행 환경 | 로컬 + Docker Compose(PostgreSQL) | 비용 0, 3인 동일 환경 |
 
 ### 11.2 논리 구성도
 
@@ -695,7 +841,7 @@ flowchart LR
     JOB --> OUT
     I0490[식약처 I0490] --> JOB
     AIM <--> LLM[LLM API]
-    DAO <--> DB[(MySQL 8.4)]
+    DAO <--> DB[(PostgreSQL 18)]
     JOB --> PDF[(data/reports PDF)]
     USER[본사 직원 브라우저] <--> WEB
     USER <--> API
@@ -715,7 +861,7 @@ flowchart LR
 | 종류 | 범위 | 도구 |
 |---|---|---|
 | 단위 | Processor 검증 규칙, 상태 전이, AI 응답 검증기 | JUnit 5 |
-| 배치 통합 | ingest/reconciliation/recall Job (Testcontainers 또는 로컬 MySQL) | spring-batch-test |
+| 배치 통합 | ingest/reconciliation/recall Job (Testcontainers 또는 로컬 PostgreSQL) | spring-batch-test |
 | API | 권한 매트릭스, 주요 AC | MockMvc |
 | E2E 시연 | Simulator → 적재 → 공고 → 후보 → 회수 | 수동 체크리스트 |
 | 부하·장애 | NFR-PERF, NFR-REC | 스크립트 + 강제 종료 |
@@ -916,15 +1062,15 @@ WHERE NOT EXISTS (
 
 ### 13.1 일정 가정·역할 (DEC-004, DEC-018)
 - 기간 2주: `확정(팀)`. 날짜: **가정** – 시작 2026-12-11(금), 개발 12-14(월)~12-23(수), 발표·제출 2026-12-24(목). 주말(12-12~13, 12-19~20)과 12-25 휴일 제외. 작업일 9일 + 발표일.
-- 인원 3인. 이름 미확인 → 팀원 A, B, C. 기능 담당과 별개로 각자 **안정성 한 축**을 책임진다.
+- 인원 3인: 윤수, 예원, 찬솔. 기능 담당과 별개로 각자 **안정성 한 축**을 책임진다.
 
 | 담당 | 안정성 축 | 공통 작업 (주담당) | 개인 서비스 (STEP 4) |
 |---|---|---|---|
-| A | 처리 안정성 | ⓪ 저장소·문서, ① 데이터 설계, ⑤ 환경 구축, ⑦ 샘플 데이터, ⑧ 공통 UI, ⑨ 3-1 기본 적재, ⑫ 3-4 처리 안정성·대량 적재 | F07 운영, F08 인증·권한 |
-| B | 데이터 정합성 | ② UI/UX·공통 API 규칙, ④ ERD, ⑥ 공통 DB(Flyway), ⑩ 3-2 거래 흐름 확장·정합성 | F03 재고, F04 추적, F05-04~07 회수 |
-| C | 장애 복구 | ③ 외부 API·AI 검증, ⑪ 3-3 장애 복구 | F05-01~03 공고, F06 AI, F09 보고서 |
+| 윤수 | 처리 안정성 | ⓪ 저장소·문서, ① 데이터 설계, ⑤ 환경 구축, ⑦ 샘플 데이터, ⑧ 공통 UI, ⑨ 3-1 기본 적재, ⑫ 3-4 처리 안정성·대량 적재 | F07 운영, F08 인증·권한 |
+| 예원 | 데이터 정합성 | ② UI/UX·공통 API 규칙, ④ ERD, ⑥ 공통 DB(Flyway), ⑩ 3-2 거래 흐름 확장·정합성 | F03 재고, F04 추적, F05-04~07 회수 |
+| 찬솔 | 장애 복구 | ③ 외부 API·AI 검증, ⑪ 3-3 장애 복구 | F05-01~03 공고, F06 AI, F09 보고서 |
 
-- 모든 작업은 주담당 1명 + PR 교차 검수. 화면은 기능 담당자가 직접 구현하고, 공통 UI 셸은 A가 제공(⑧).
+- 모든 작업은 주담당 1명 + PR 교차 검수. 화면은 기능 담당자가 직접 구현하고, 공통 UI 셸은 윤수가 제공(⑧).
 - 1인 1일 = 약 8시간 가용 가정.
 - 실제 날짜 확정 시 이 절과 `docs/TEAM_PLAN.md` §2.1을 함께 갱신.
 
@@ -932,20 +1078,20 @@ WHERE NOT EXISTS (
 
 | 작업 | STEP | 주담당 | 선행 | 일자 | 완료 조건 및 산출물 |
 |---|---|---|---|---|---|
-| ⓪ Git 저장소·문서 구조·`AGENTS.md` 초안 | 1 | A | - | 12-11(금) | 저장소에 문서·`AGENTS.md`·`docs/CONVENTIONS.md`·tasks/logs 파일 |
-| ① 데이터 설계 | 1 | A | 명세, ⓪ | 12-11(금) | §7.1·§8.2 확정 PR, 샘플 CSV |
-| ② UI/UX 기본 설계 + 공통 API 규칙 | 1 | B | 명세, ⓪ | 12-11(금) | §9·§10 확정 PR |
-| ③ 외부 API·AI 검증 | 1 | C | 명세, ⓪ | 12-11(금) | §8.5·§10.4 확정 PR, I0490 응답 확인 또는 fixture, LLM 호출 확인, 인증키 신청 |
-| ④ ERD·DB 스키마 설계 | 1 | B | ①②③ | 12-14(월) | ERD·DDL·테이블 명세 확정 |
-| ⑤ 프로젝트 환경 구축 | 2 | A | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–MySQL 연결, `.env.example`, `AGENTS.md` 실행 방법 |
-| ⑥ 공통 DB 구축(Flyway) | 2 | B | ④⑤ | 12-14(월) | Flyway로 공통 테이블 생성 |
-| ⑦ 샘플 데이터 생성 | 2 | A | ① | 12-14(월) | 샘플 CSV·테스트용 마스터 데이터 |
-| ⑧ 공통 UI 구현 | 2 | A | ②⑤ | 12-16(수) | 공통 레이아웃·fetch 래퍼 |
-| ⑨ 3-1 기본 Batch 적재 | 3 | A | ⑤⑥⑦ | 12-15(화) | 샘플 CSV → 거래 원장·재고 정상 반영 |
-| ⑩ 3-2 거래 흐름 확장·데이터 정합성 | 3 | B | ⑨ | 12-15(화)~16(수) | 시뮬레이터 전체 거래 흐름·정답 라벨, 이상 데이터 주입 후 정합성 SQL 0건 |
-| ⑪ 3-3 장애 복구 | 3 | C | ⑨⑩ | 12-17(목) | 재시작 결과 = 무중단 결과, 재처리 행 1회 반영 |
-| ⑫ 3-4 처리 안정성·대량 적재 | 3 | A | ⑩⑪ | 12-18(금) | 100만 건 스케줄러 주기 적재, 처리량 Baseline |
-| ⑬ 개인 서비스 개발 | 4 | A / B / C | 기능별(`docs/TEAM_PLAN.md` §6.2) | 12-15(화)~22(화) | 기능별 AC 통과 (아래 표) |
+| ⓪ Git 저장소·문서 구조·`AGENTS.md` 초안 | 1 | 윤수 | - | 12-11(금) | 저장소에 문서·`AGENTS.md`·`docs/CONVENTIONS.md`·tasks/logs 파일 |
+| ① 데이터 설계 | 1 | 윤수 | 명세, ⓪ | 12-11(금) | §7.1·§8.2 확정 PR, 샘플 CSV |
+| ② UI/UX 기본 설계 + 공통 API 규칙 | 1 | 예원 | 명세, ⓪ | 12-11(금) | §9·§10 확정 PR |
+| ③ 외부 API·AI 검증 | 1 | 찬솔 | 명세, ⓪ | 12-11(금) | §8.5·§10.4 확정 PR, I0490 응답 확인 또는 fixture, LLM 호출 확인, 인증키 신청 |
+| ④ ERD·DB 스키마 설계 | 1 | 예원 | ①②③ | 12-14(월) | ERD·DDL·테이블 명세 확정 |
+| ⑤ 프로젝트 환경 구축 | 2 | 윤수 | 기술 스택(§11) | 12-14(월) | 세 명 모두 받아서 실행, Spring Boot–PostgreSQL 연결, `.env.example`, `AGENTS.md` 실행 방법 |
+| ⑥ 공통 DB 구축(Flyway) | 2 | 예원 | ④⑤ | 12-14(월) | Flyway로 공통 테이블 생성 |
+| ⑦ 샘플 데이터 생성 | 2 | 윤수 | ① | 12-14(월) | 샘플 CSV·테스트용 마스터 데이터 |
+| ⑧ 공통 UI 구현 | 2 | 윤수 | ②⑤ | 12-16(수) | 공통 레이아웃·fetch 래퍼 |
+| ⑨ 3-1 기본 Batch 적재 | 3 | 윤수 | ⑤⑥⑦ | 12-15(화) | 샘플 CSV → 거래 원장·재고 정상 반영 |
+| ⑩ 3-2 거래 흐름 확장·데이터 정합성 | 3 | 예원 | ⑨ | 12-15(화)~16(수) | 시뮬레이터 전체 거래 흐름·정답 라벨, 이상 데이터 주입 후 정합성 SQL 0건 |
+| ⑪ 3-3 장애 복구 | 3 | 찬솔 | ⑨⑩ | 12-17(목) | 재시작 결과 = 무중단 결과, 재처리 행 1회 반영 |
+| ⑫ 3-4 처리 안정성·대량 적재 | 3 | 윤수 | ⑩⑪ | 12-18(금) | 100만 건 스케줄러 주기 적재, 처리량 Baseline |
+| ⑬ 개인 서비스 개발 | 4 | 윤수 / 예원 / 찬솔 | 기능별(`docs/TEAM_PLAN.md` §6.2) | 12-15(화)~22(화) | 기능별 AC 통과 (아래 표) |
 | ⑭ 통합·성능 개선 | 5 | 축별 주담당 | 관련 기능 | 12-23(수) | 세 축 검증 결과표, 성능 전후 수치, AI 평가표, `docs/evidence/` |
 | ⑮ 인프라 확장 (선택) | 5 | 추후 지정 | 핵심 기능·성능 검증 | - | 여유가 있을 때만 |
 | 발표·제출 | - | 전원 | ⑭ | 12-24(목) | 발표 자료(AI 구현·코드·프롬프트), 고찰 보고서, README, 제출물 |
@@ -954,18 +1100,18 @@ WHERE NOT EXISTS (
 
 | 담당 | 기능 | 일자 |
 |---|---|---|
-| A | F08 인증·권한 | 12-16(수)~17(목) |
-| A | F07-02 배치 실행 이력·오류 화면 | 12-17(목) |
-| A | F07-01 운영 대시보드 | 12-21(월)~22(화) |
-| A | F07-03 수동 실행·재처리 (SHOULD) | 12-22(화), 여유 시 |
-| B | F03 재고 조회 API·화면 | 12-17(목)~18(금) |
-| B | F04 LOT 정/역추적·납품 이력 | 12-21(월) |
-| B | F05-04~07 회수 건 등록·대상 LOT·상태 관리 | 12-22(화) |
-| C | F05-01~03 공고 수집 Job·upsert·규칙 매칭 | 12-15(화) |
-| C | F06-01 공고 AI 요약 Step | 12-16(수) |
-| C | F06-02 AI 후보 매칭(Tool Calling) | 12-18(금) |
-| C | F05-02, F06-04/05 공고 목록·상세, 후보 검토·수동 검색 화면 | 12-21(월) |
-| C | F09 위험 브리핑 PDF·보고서 화면 | 12-22(화) |
+| 윤수 | F08 인증·권한 | 12-16(수)~17(목) |
+| 윤수 | F07-02 배치 실행 이력·오류 화면 | 12-17(목) |
+| 윤수 | F07-01 운영 대시보드 | 12-21(월)~22(화) |
+| 윤수 | F07-03 수동 실행·재처리 (SHOULD) | 12-22(화), 여유 시 |
+| 예원 | F03 재고 조회 API·화면 | 12-17(목)~18(금) |
+| 예원 | F04 LOT 정/역추적·납품 이력 | 12-21(월) |
+| 예원 | F05-04~07 회수 건 등록·대상 LOT·상태 관리 | 12-22(화) |
+| 찬솔 | F05-01~03 공고 수집 Job·upsert·규칙 매칭 | 12-15(화) |
+| 찬솔 | F06-01 공고 AI 요약 Step | 12-16(수) |
+| 찬솔 | F06-02 AI 후보 매칭(Tool Calling) | 12-18(금) |
+| 찬솔 | F05-02, F06-04/05 공고 목록·상세, 후보 검토·수동 검색 화면 | 12-21(월) |
+| 찬솔 | F09 위험 브리핑 PDF·보고서 화면 | 12-22(화) |
 
 | 마일스톤 | 내용 | 일자 | 선행 작업 |
 |---|---|---|---|
@@ -976,7 +1122,7 @@ WHERE NOT EXISTS (
 | - | 발표·제출(가정) | 12-24(목) | ⑭ |
 
 ### 13.3 일정 위험과 축소 순서
-여유가 없는 일정이다(작업일 9일, 버퍼 거의 없음). 지연 시 축소 순서: ① F06-03 AI 영향 분석(일정 미배정, 버퍼 생기면 C가 수행) ② F05-06 차단 모의 연동(일정 미배정) ③ F05-07 확인 회수량 입력(SHOULD) ④ F01-05 급증 시나리오·부하 500만 행 ⑤ F02-06 재처리 UI(API만 유지) ⑥ F07-03 수동 실행. **R-01~R-07(Batch 필수)·R-09(AI 필수)·증빙 작업은 축소하지 않는다**(`docs/TEAM_PLAN.md` §9.1).
+여유가 없는 일정이다(작업일 9일, 버퍼 거의 없음). 지연 시 축소 순서: ① F06-03 AI 영향 분석(일정 미배정, 버퍼 생기면 찬솔이 수행) ② F05-06 차단 모의 연동(일정 미배정) ③ F05-07 확인 회수량 입력(SHOULD) ④ F01-05 급증 시나리오·부하 500만 행 ⑤ F02-06 재처리 UI(API만 유지) ⑥ F07-03 수동 실행. **R-01~R-07(Batch 필수)·R-09(AI 필수)·증빙 작업은 축소하지 않는다**(`docs/TEAM_PLAN.md` §9.1).
 
 ### 13.4 간트 차트
 `docs/TEAM_PLAN.md` §2.1 일자별 계획과 §2 의존 관계 그래프 참조.
@@ -993,26 +1139,27 @@ WHERE NOT EXISTS (
 | DEC-002 | 핵심 기술 | Spring Batch 중심, R-03~R-07 전부 MUST | 핵심 과제(대용량 배치·증분 적재·멱등성·장애 복구)와 직접 일치, AI 요약·PDF·스케줄러를 업무 흐름에 자연스럽게 포함 | 설계 결정 | Spring AI 기능 비중을 높여야 하면 F06-03을 MUST로 상향 |
 | DEC-003 | AI 기술 | Spring AI로 AI 기능 구현, Tool Calling 구조(R-14) 목표, Planner 제외 | Tool Calling 기반 후보 탐색, 2주 일정 | 설계 결정 | 일정 여유 시 F06-03 구현 |
 | DEC-004 | 일정 | 2주, 개발 12-14~12-23, 발표 12-24 | 팀 확인 "2주", 기준일 12-10 | 기간 확정(팀)/날짜 가정 | 실제 일정 확인 시 WBS·간트 갱신 |
-| DEC-005 | 기술 스택 | Java17·Spring Boot·Spring Batch·Scheduler·MyBatis·MySQL·Spring AI·Jsoup·Openhtmltopdf, 프론트 HTML/CSS/JS | 팀 공통 역량(Spring·MyBatis·MySQL), 배치·AI·PDF 요구에 맞는 라이브러리, 빌드 없는 프론트 | 설계 결정 | 팀이 Vue 등 선호 시 프론트만 교체 가능(API 동일) |
-| DEC-006 | 배포 단위 | API+Batch 단일 Spring Boot 앱, 로컬 + Docker Compose(MySQL) | 3인·2주 복잡도, 비용 0 | 설계 결정 | 배치 중 API p95 > 2초면 batch 프로세스 분리 |
+| DEC-005 | 기술 스택 | Java17·Spring Boot·Spring Batch·Scheduler·MyBatis·PostgreSQL(DEC-019, 처음 결정은 MySQL)·Spring AI·Jsoup·Openhtmltopdf, 프론트 HTML/CSS/JS | 팀 공통 역량(Spring·MyBatis·MySQL), 배치·AI·PDF 요구에 맞는 라이브러리, 빌드 없는 프론트 | 설계 결정 | 팀이 Vue 등 선호 시 프론트만 교체 가능(API 동일) |
+| DEC-006 | 배포 단위 | API+Batch 단일 Spring Boot 앱, 로컬 + Docker Compose(PostgreSQL) | 3인·2주 복잡도, 비용 0 | 설계 결정 | 배치 중 API p95 > 2초면 batch 프로세스 분리 |
 | DEC-007 | 파일 전달·멱등 | 공유 디렉터리, `.tmp→rename→.done`, 파일명+sha256 파일 멱등, (site, txn_id) 거래 멱등, 파일당 JobInstance | 배치 재시작·중복 방지 단순화 | 설계 결정 | 다중 서버 배포 시 SFTP/오브젝트 스토리지 검토 |
 | DEC-008 | AI 적용 범위 | 공고 요약(배치) + 후보 매칭(Tool Calling) 필수, 영향 분석 선택. AI는 읽기 전용, 사람 승인 | AI 필수 요건(R-09), 회수 판단의 책임은 사람에게 | 설계 결정 | AI 평가 지표 미달 시 규칙 매칭 강화·프롬프트 개선 |
 | DEC-009 | 데이터 규모 | 기본 100만 행/1년, 품목 400+600, 부하 500만 | 노트북 환경·2주 | 설계 결정 | Baseline이 목표의 2배 이상 여유면 규모 상향 |
-| DEC-010 | LLM 제공자 | Spring AI OpenAI 호환 스타터, 모델 설정값 | OpenAI 호환 API가 가장 널리 지원됨, 벤더 비종속 | 가정·검증 필요 | 키·게이트웨이 확인(③) |
+| DEC-010 | LLM 제공자 | Spring AI OpenAI 호환 스타터 + SSAFY GMS 게이트웨이, 기본 모델 `gpt-4.1-mini` | OpenAI 호환 API가 가장 널리 지원됨, 벤더 비종속. ③에서 GMS로 JSON 스키마·Tool Calling 동작 확인. 사용량은 필요한 만큼 쓰고 예비 키가 있다(팀 확인) | 확정(실호출) | 키 한도 소진 시 예비 키로 교체(설정값만 변경), 평가 지표 미달 시 상위 모델 비교 |
 | DEC-011 | 권한 | 3역할 RBAC, 사용자 관리는 seed | 범위 축소 | 설계 결정 | 사용자 관리 요구 시 F08-03 |
 | DEC-012 | 거래 유형·재고 정책 | §7.1 8종, 음수 불허·격리, 정정=상쇄 거래 | 정합성 단순화 | 설계 결정 | 실사 조정 필요 시 ADJUST 추가 |
 | DEC-013 | 대용량 테이블 FK | 물리 FK 미사용, 검증 SQL로 정합성 확인 | 적재 성능 | 설계 결정 | 측정 결과 FK 영향 미미하면 추가 |
 | DEC-014 | 인프라 제외 | Kafka/Redis/K8s/Prometheus/CI 미도입 | 검증된 병목 없음, 2주·3인 범위 | 설계 결정 | 병목 측정 시 재검토 |
 | DEC-015 | 공고 연결 데이터 | 실제 공고 일부의 제품명·업체명을 가상 원재료/공급사로 사용, "가상 데이터" 표기 | AI 매칭 평가용 데이터 필요, 실제 업체 거래로 오인 방지 | 설계 결정 | 표기 누락 금지 |
 | DEC-016 | I0490 수집 | CHNG_DT 증분(전일), 매일 19:30, 1,000건 페이지, 키 없으면 fixture | 공식 페이지 제약(INFO-700, ERROR-303/336) | 확정(공식 자료)+실호출 검증 필요 | 호출 제한 단위 확인 후 주기 조정 |
-| DEC-017 | 팀 구성 | 3인, 역할 A/B/C | 팀 구성 | 가정 | 실제 인원 확인 시 WBS 재배정 |
-| DEC-018 | 진행 방식 | 작업 ⓪~⑮마다 주담당 1명 + PR 교차 검수. STEP 3 핵심 데이터 통합은 단계마다 주담당 교대(A→B→C→A). 안정성 3축(처리 A·정합성 B·장애 복구 C) 책임과 교차 검증 | `docs/TEAM_PLAN.md` §1, §5. 핵심 기술 경험을 세 명에게 나누기 위해 | 제안(팀 합의 전) | 실제 속도·업무량에 따라 담당 조정 |
+| DEC-017 | 팀 구성 | 3인: 윤수(처리 안정성)·예원(데이터 정합성)·찬솔(장애 복구) | 팀 확인(2026-12-14) | 확정(팀) | 담당 조정 시 WBS 재배정 |
+| DEC-018 | 진행 방식 | 작업 ⓪~⑮마다 주담당 1명 + PR 교차 검수. STEP 3 핵심 데이터 통합은 단계마다 주담당 교대(윤수→예원→찬솔→윤수). 안정성 3축(처리 윤수·정합성 예원·장애 복구 찬솔) 책임과 교차 검증 | `docs/TEAM_PLAN.md` §1, §5. 핵심 기술 경험을 세 명에게 나누기 위해 | 제안(팀 합의 전) | 실제 속도·업무량에 따라 담당 조정 |
+| DEC-019 | DB | MySQL 8.4 → PostgreSQL 18 | 거래 멱등 적재에서 `ON CONFLICT`가 키 충돌만 무시하고 `RETURNING`으로 새 행만 재고에 반영. 트랜잭션 DDL로 Flyway 실패 복구가 쉬움. 상세: `docs/logs/yunsu.md` 2026-12-14 | 제안(팀 합의 전) | §8.3 DDL, §10.3 Writer. ⑥ 전까지 팀 반대 시 MySQL로 되돌림 |
 
 ### 14.2 미확인·검증 필요 항목
 1. 최종 발표·제출 일자, 제출 형식 (R-13)
-2. I0490 인증키 발급 여부, 실제 JSON 래퍼 구조, 호출 제한 2000의 단위
-3. LLM API 키 제공 경로·모델·비용 한도
-4. 팀원 이름·실제 역할·가용 시간
+2. I0490 호출 제한 2000의 단위, ERROR-336 실재현 (인증키 발급·래퍼·페이지·`total_count`는 2026-12-11 확인, §8.5)
+3. ~~LLM 키 경로·모델·비용 한도~~ → 2026-12-11 해결: SSAFY GMS, `gpt-4.1-mini`, 사용량은 필요한 만큼 쓰고 예비 키가 있음(§10.4, DEC-010)
+4. 팀원 가용 시간 (이름·역할은 2026-12-14 확정: DEC-017)
 5. 발표 평가 기준 상세
 
 ### 14.3 변경 이력
@@ -1021,3 +1168,7 @@ WHERE NOT EXISTS (
 | v0.1 | 2026-12-10 | 최초 작성(Claude Code 초안). 참고자료 확인, 팀 확인 4건 반영 |
 | v0.2 | 2026-12-11 | §13 역할·WBS·마일스톤을 `docs/TEAM_PLAN.md` 기준(작업 ⓪~⑮, 안정성 3축)으로 교체, DEC-018 추가, 없는 파생 문서(WBS.md·GANTT.md) 언급과 옛 WBS 번호 참조 갱신 |
 | v0.3 | 2026-12-11 | 포트폴리오용 정리: §0 참고자료 확인 결과 삭제, §2 요구사항 대응표를 필수 요건 표로 압축(R-01~R-14 유지), 외부 과제 문서 참조를 프로젝트 관점 표현으로 정리, 상태 표기에서 작성 도구·개인 표현 제거, 별도 WBS·간트 문서 계획 폐기(`docs/TEAM_PLAN.md`가 대신함) |
+| v0.4 | 2026-12-11 | ③ 외부 API·AI 검증: §8.5 I0490 응답 래퍼·결과 코드·값 형식 실호출 확인 반영, fixture 추가. §10.4 LLM 제공자(SSAFY GMS)·모델·측정값·프롬프트 v0 위치·개선점 추가. DEC-010 갱신, §14.2 2·3 갱신 |
+| v0.5 | 2026-12-11 | ③ 후속: I0490 실제 키 확인 결과 반영(`total_count` 1 작음, 전체 약 400건, 정렬 없음, 증분에 오래된 공고 포함). AI-SUM 팀 결정 반영(`severityHint`는 AI 유지, 위해 유형에 `영업·신고 위반` 추가), 프롬프트 v1과 40건 평가 결과 추가, DEC-010 사용량 확정 |
+| v0.6 | 2026-12-14 | 팀원 표기를 A/B/C에서 이름으로 변경(윤수·예원·찬솔), DEC-017 확정, §14.2-4 갱신 |
+| v0.7 | 2026-12-14 | ⑤ 사전 결정: DB를 MySQL 8.4에서 PostgreSQL 18로 변경 제안(DEC-019). DEC-005·DEC-006, §10.3 Writer(`ON CONFLICT … RETURNING`), §11 기술 선택·구성도, 성능 측정 환경, 기준 시각의 DB 자료형 갱신. §8.3 DDL은 ④(예원)에서 변환 |

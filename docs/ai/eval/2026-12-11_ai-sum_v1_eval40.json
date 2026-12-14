@@ -1,0 +1,1190 @@
+{
+ "summary": {
+  "prompt": "ai-sum_v1",
+  "model": "gpt-4.1-mini",
+  "n": 40,
+  "schema_pass": 40,
+  "call_fail": 0,
+  "latency_s": {
+   "avg": 2.61,
+   "p95": 3.72,
+   "max": 4.55
+  },
+  "flags": {},
+  "hazardType": {
+   "표시기준": 7,
+   "화학": 12,
+   "미생물": 8,
+   "영업·신고 위반": 10,
+   "기타": 2,
+   "이물": 1
+  },
+  "severity": {
+   "높음": 22,
+   "낮음": 16,
+   "중간": 2
+  }
+ },
+ "results": [
+  {
+   "seq": "3000238597",
+   "input": {
+    "PRDTNM": "양념돼지갈비",
+    "RTRVLPRVNS": "알레르기 유발 물질(돼지고기, 쇠고기, 대두, 밀, 우유, 토마토) 표시 미표기",
+    "BSSHNM": "태광푸드",
+    "PRDLST_TYPE": "즉석판매제조가공업 제조식품",
+    "MNFDT": "(제조일자) 2025.12.12. ~ 2026.12.09.",
+    "DISTBTMLMT": "(소비기한) 제조일로부터 1년",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "태광푸드의 양념돼지갈비가 알레르기 유발 물질 표시 미표기로 인해 회수된다.",
+    "hazardType": "표시기준",
+    "keyIdentifiers": {
+     "productName": "양념돼지갈비",
+     "manufacturer": "태광푸드",
+     "mfgDate": "2025.12.12. ~ 2026.12.09.",
+     "expiry": "제조일로부터 1년"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.86,
+   "tokens": [
+    776,
+    99
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238495",
+   "input": {
+    "PRDTNM": "에이밸런스",
+    "RTRVLPRVNS": "기준 규격 초과",
+    "BSSHNM": "포항바이오파크",
+    "PRDLST_TYPE": "건강기능식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "소비기한 2027. 5. 21.",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "포항바이오파크의 건강기능식품 '에이밸런스'가 기준 규격 초과로 회수됩니다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "에이밸런스",
+     "manufacturer": "포항바이오파크",
+     "mfgDate": null,
+     "expiry": "소비기한 2027. 5. 21."
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.85,
+   "tokens": [
+    729,
+    95
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238380",
+   "input": {
+    "PRDTNM": "묵은지 김치찌개",
+    "RTRVLPRVNS": "대장균 기준 규격 부적합",
+    "BSSHNM": "(주)오색만찬 푸드랩",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) 2027-11-18",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "(주)오색만찬 푸드랩의 묵은지 김치찌개가 대장균 기준 규격 부적합으로 회수된다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "묵은지 김치찌개",
+     "manufacturer": "(주)오색만찬 푸드랩",
+     "mfgDate": null,
+     "expiry": "2027-11-18"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.48,
+   "tokens": [
+    734,
+    98
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238270",
+   "input": {
+    "PRDTNM": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+    "RTRVLPRVNS": "무신고 소분판매",
+    "BSSHNM": "조이글로벌",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "(제조일자)2026-03-12~2026-09-22",
+    "DISTBTMLMT": "(소비기한) 제조일로부터 36개월",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "조이글로벌의 냉동 브로콜리믹스 제품이 무신고 소분판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+     "manufacturer": "조이글로벌",
+     "mfgDate": "2026-03-12~2026-09-22",
+     "expiry": "제조일로부터 36개월"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 3.12,
+   "tokens": [
+    746,
+    110
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238196",
+   "input": {
+    "PRDTNM": "마루터 목장 플레인 요거트",
+    "RTRVLPRVNS": "대장균군 기준 규격 부적합",
+    "BSSHNM": "마루터 치즈",
+    "PRDLST_TYPE": "축산물",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) 2026-12-25",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "마루터 치즈의 마루터 목장 플레인 요거트가 대장균군 기준 규격 부적합으로 회수된다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "마루터 목장 플레인 요거트",
+     "manufacturer": "마루터 치즈",
+     "mfgDate": null,
+     "expiry": "2026-12-25"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 1.78,
+   "tokens": [
+    732,
+    93
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238222",
+   "input": {
+    "PRDTNM": "천미 조선된장",
+    "RTRVLPRVNS": "보존료(소브산) 사용 기준 위반",
+    "BSSHNM": "삼한식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) 2028-04-28",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "삼한식품의 천미 조선된장이 보존료(소브산) 사용 기준 위반으로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "천미 조선된장",
+     "manufacturer": "삼한식품",
+     "mfgDate": null,
+     "expiry": "2028-04-28"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.83,
+   "tokens": [
+    729,
+    81
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238166",
+   "input": {
+    "PRDTNM": "오직자연만담은유정란계란북엇국",
+    "RTRVLPRVNS": "표시대상 알레르기 유발 원료성분(달걀, 대두) 미표시",
+    "BSSHNM": "농업회사법인 주식회사 연꽃마을",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) '27.04.01., '27.04.16., '27.05.03., '27.05.20., '27.06.11., '28.03.25., '28.06.11.",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "농업회사법인 주식회사 연꽃마을의 오직자연만담은유정란계란북엇국 제품이 알레르기 유발 원료성분(달걀, 대두) 미표시로 인해 회수된다.",
+    "hazardType": "표시기준",
+    "keyIdentifiers": {
+     "productName": "오직자연만담은유정란계란북엇국",
+     "manufacturer": "농업회사법인 주식회사 연꽃마을",
+     "mfgDate": null,
+     "expiry": "(소비기한) '27.04.01., '27.04.16., '27.05.03., '27.05.20., '27.06.11., '28.03.25., '28.06.11."
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 3.72,
+   "tokens": [
+    800,
+    176
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238158",
+   "input": {
+    "PRDTNM": "오직자연만담은 한우미역국",
+    "RTRVLPRVNS": "표시대상 알레르기 유발 원료성분(소고기, 대두) 미표시",
+    "BSSHNM": "농업회사법인 주식회사 연꽃마을",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) '27.04.01.,'27.04.16., '27.05.03., '27.05.20., '27.06.11., '27.10.15., '27.10.27., '28.03.25., '28.06.11.",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "농업회사법인 주식회사 연꽃마을의 가공식품 오직자연만담은 한우미역국이 알레르기 유발 원료성분(소고기, 대두) 미표시로 인해 회수된다.",
+    "hazardType": "표시기준",
+    "keyIdentifiers": {
+     "productName": "오직자연만담은 한우미역국",
+     "manufacturer": "농업회사법인 주식회사 연꽃마을",
+     "mfgDate": null,
+     "expiry": "(소비기한) '27.04.01.,'27.04.16., '27.05.03., '27.05.20., '27.06.11., '27.10.15., '27.10.27., '28.03.25., '28.06.11."
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 4.11,
+   "tokens": [
+    811,
+    187
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238161",
+   "input": {
+    "PRDTNM": "오직자연만담은 시래기된장국",
+    "RTRVLPRVNS": "표시대상 알레르기 유발 원료성분(대두) 미표시",
+    "BSSHNM": "농업회사법인 주식회사 연꽃마을",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) '27.04.01., '27.04.21., '27.05.03., '27.05.20., '27.06.11., '28.01.05., '28.06.11.",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "농업회사법인 주식회사 연꽃마을의 오직자연만담은 시래기된장국이 알레르기 유발 원료성분인 대두를 표시하지 않아 회수된다.",
+    "hazardType": "표시기준",
+    "keyIdentifiers": {
+     "productName": "오직자연만담은 시래기된장국",
+     "manufacturer": "농업회사법인 주식회사 연꽃마을",
+     "mfgDate": null,
+     "expiry": "(소비기한) '27.04.01., '27.04.21., '27.05.03., '27.05.20., '27.06.11., '28.01.05., '28.06.11."
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 3.39,
+   "tokens": [
+    794,
+    165
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238079",
+   "input": {
+    "PRDTNM": "복숭아아이스티",
+    "RTRVLPRVNS": "보존료(소브산) 사용 기준 위반",
+    "BSSHNM": "주식회사 대상다이브스",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) 2028-05-08",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "주식회사 대상다이브스의 복숭아아이스티가 보존료(소브산) 사용 기준 위반으로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "복숭아아이스티",
+     "manufacturer": "주식회사 대상다이브스",
+     "mfgDate": null,
+     "expiry": "2028-05-08"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.85,
+   "tokens": [
+    734,
+    92
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000238058",
+   "input": {
+    "PRDTNM": "비오클",
+    "RTRVLPRVNS": "비타민D 함량 부적합",
+    "BSSHNM": "농업회사법인(주)힐링팜",
+    "PRDLST_TYPE": "건강기능식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "2027.5.13",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "농업회사법인(주)힐링팜의 건강기능식품 비오클이 비타민D 함량 부적합으로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "비오클",
+     "manufacturer": "농업회사법인(주)힐링팜",
+     "mfgDate": null,
+     "expiry": "2027.5.13"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 1.92,
+   "tokens": [
+    728,
+    96
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237961",
+   "input": {
+    "PRDTNM": "째타이(che thai sau rieng)",
+    "RTRVLPRVNS": "세균수, 대장균군 기준 규격 부적합",
+    "BSSHNM": "주식회사 유미고에프앤비",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "(제조일자) 2026-10-14",
+    "DISTBTMLMT": "(소비기한) 제조일로부터 3개월",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "주식회사 유미고에프앤비의 가공식품 '째타이(che thai sau rieng)'가 세균수 및 대장균군 기준 규격 부적합으로 회수된다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "째타이(che thai sau rieng)",
+     "manufacturer": "주식회사 유미고에프앤비",
+     "mfgDate": "2026-10-14",
+     "expiry": "제조일로부터 3개월"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.63,
+   "tokens": [
+    748,
+    117
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237997",
+   "input": {
+    "PRDTNM": "더 빼네 샤인머스캣맛",
+    "RTRVLPRVNS": "「식품 등의 표시·광고에 관한 법률」제4조(표시의 기준) 제3항 위반[알레르기 유발물질 미표시]",
+    "BSSHNM": "주식회사 아람",
+    "PRDLST_TYPE": "건강기능식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "소비기한 2028.4.9., 2028.6.18.",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "주식회사 아람의 건강기능식품 '더 빼네 샤인머스캣맛'이 알레르기 유발물질 미표시로 인해 회수된다.",
+    "hazardType": "표시기준",
+    "keyIdentifiers": {
+     "productName": "더 빼네 샤인머스캣맛",
+     "manufacturer": "주식회사 아람",
+     "mfgDate": null,
+     "expiry": "2028.4.9., 2028.6.18."
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.52,
+   "tokens": [
+    772,
+    112
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237967",
+   "input": {
+    "PRDTNM": "wine disk",
+    "RTRVLPRVNS": "식약처에 수입신고하지 아니한 식품용 기구 및 용기포장 수입·판매",
+    "BSSHNM": "비노파이 컴퍼니",
+    "PRDLST_TYPE": "기구용기포장",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "비노파이 컴퍼니의 wine disk가 식약처에 수입신고하지 않아 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "wine disk",
+     "manufacturer": "비노파이 컴퍼니",
+     "mfgDate": null,
+     "expiry": null
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.06,
+   "tokens": [
+    730,
+    75
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237958",
+   "input": {
+    "PRDTNM": "흑돼지 고추전복롤카츠",
+    "RTRVLPRVNS": "대장균 기준 규격 부적합",
+    "BSSHNM": "주식회사제성",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "(제조일자) 2026-11-18",
+    "DISTBTMLMT": "(소비기한) 제조일로부터 6개월",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "주식회사제성의 흑돼지 고추전복롤카츠가 대장균 기준 규격 부적합으로 회수된다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "흑돼지 고추전복롤카츠",
+     "manufacturer": "주식회사제성",
+     "mfgDate": "2026-11-18",
+     "expiry": "제조일로부터 6개월"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.55,
+   "tokens": [
+    740,
+    99
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237823",
+   "input": {
+    "PRDTNM": "산초향미유",
+    "RTRVLPRVNS": "벤조피렌 기준 규격 부적합",
+    "BSSHNM": "주식회사 엘케이",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "(제조일자) 2026-11-05",
+    "DISTBTMLMT": "(소비기한) 제조일로부터 1년",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "주식회사 엘케이의 산초향미유가 벤조피렌 기준 규격 부적합으로 인해 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "산초향미유",
+     "manufacturer": "주식회사 엘케이",
+     "mfgDate": "2026-11-05",
+     "expiry": "제조일로부터 1년"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.75,
+   "tokens": [
+    737,
+    92
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237790",
+   "input": {
+    "PRDTNM": "오스타민D",
+    "RTRVLPRVNS": "비타민K 함량 부적합",
+    "BSSHNM": "(주)비오팜",
+    "PRDLST_TYPE": "건강기능식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "20271130",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "(주)비오팜의 건강기능식품 오스타민D가 비타민K 함량 부적합으로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "오스타민D",
+     "manufacturer": "(주)비오팜",
+     "mfgDate": null,
+     "expiry": "20271130"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.42,
+   "tokens": [
+    719,
+    83
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237748",
+   "input": {
+    "PRDTNM": "마케럴 인 토마토소스",
+    "RTRVLPRVNS": "허용되지 않은 식품첨가물 사용",
+    "BSSHNM": "주식회사 스마일마트",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) ①2029.3.10, ②2029.3.11, ③2029.7.1",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "주식회사 스마일마트의 마케럴 인 토마토소스가 허용되지 않은 식품첨가물 사용으로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "마케럴 인 토마토소스",
+     "manufacturer": "주식회사 스마일마트",
+     "mfgDate": null,
+     "expiry": "(소비기한) ①2029.3.10, ②2029.3.11, ③2029.7.1"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.85,
+   "tokens": [
+    752,
+    118
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237751",
+   "input": {
+    "PRDTNM": "고등어인 토마토소스",
+    "RTRVLPRVNS": "허용되지 않은 식품첨가물 사용",
+    "BSSHNM": "주식회사 월켓",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) ①2027.7.13, ②2027.7.14",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "주식회사 월켓의 고등어인 토마토소스가 허용되지 않은 식품첨가물 사용으로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "고등어인 토마토소스",
+     "manufacturer": "주식회사 월켓",
+     "mfgDate": null,
+     "expiry": "2027.7.13, 2027.7.14"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.55,
+   "tokens": [
+    741,
+    96
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237683",
+   "input": {
+    "PRDTNM": "두리안",
+    "RTRVLPRVNS": "잔류농약 기준 초과",
+    "BSSHNM": "스카이인터내셔날 주식회사",
+    "PRDLST_TYPE": "농산물",
+    "MNFDT": "(생산년도) 2026년",
+    "DISTBTMLMT": "생산년도 : 2026년",
+    "RTRVL_GRDCD_NM": "2등급"
+   },
+   "output": {
+    "summary": "스카이인터내셔날 주식회사의 농산물 두리안이 잔류농약 기준 초과로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "두리안",
+     "manufacturer": "스카이인터내셔날 주식회사",
+     "mfgDate": "2026년",
+     "expiry": null
+    },
+    "severityHint": "중간"
+   },
+   "latency_s": 2.3,
+   "tokens": [
+    726,
+    82
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237747",
+   "input": {
+    "PRDTNM": "마케럴 인 토마토소스",
+    "RTRVLPRVNS": "허용되지 않은 식품첨가물 사용",
+    "BSSHNM": "주식회사 오티엘",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) ①2028.4.22, ②2028.5.24, ③2028.6.21, ④2028.7.11, ⑤2028.10.17, ⑥2028.12.24, ⑦2029.1.20",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "주식회사 오티엘의 가공식품 마케럴 인 토마토소스가 허용되지 않은 식품첨가물 사용으로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "마케럴 인 토마토소스",
+     "manufacturer": "주식회사 오티엘",
+     "mfgDate": null,
+     "expiry": "(소비기한) ①2028.4.22, ②2028.5.24, ③2028.6.21, ④2028.7.11, ⑤2028.10.17, ⑥2028.12.24, ⑦2029.1.20"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 3.35,
+   "tokens": [
+    789,
+    158
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237677",
+   "input": {
+    "PRDTNM": "청자골싱싱두부",
+    "RTRVLPRVNS": "대장균군 기준 규격 부적합",
+    "BSSHNM": "강진식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) 2029-11-26",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "강진식품의 청자골싱싱두부가 대장균군 기준 규격 부적합으로 회수된다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "청자골싱싱두부",
+     "manufacturer": "강진식품",
+     "mfgDate": null,
+     "expiry": "2029-11-26"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.99,
+   "tokens": [
+    728,
+    83
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237501",
+   "input": {
+    "PRDTNM": "신선 무",
+    "RTRVLPRVNS": "잔류농약 기준 초과",
+    "BSSHNM": "엠에스무역(주)",
+    "PRDLST_TYPE": "농산물",
+    "MNFDT": "(생산년도) 2026년",
+    "DISTBTMLMT": "생산년도 : 2026년",
+    "RTRVL_GRDCD_NM": "2등급"
+   },
+   "output": {
+    "summary": "엠에스무역(주)의 신선 무가 잔류농약 기준 초과로 회수됩니다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "신선 무",
+     "manufacturer": "엠에스무역(주)",
+     "mfgDate": "2026년",
+     "expiry": null
+    },
+    "severityHint": "중간"
+   },
+   "latency_s": 1.89,
+   "tokens": [
+    724,
+    76
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237614",
+   "input": {
+    "PRDTNM": "밀양아리랑막걸리",
+    "RTRVLPRVNS": "소비기한을 사실과 다르게 연장 표시",
+    "BSSHNM": "밀양주조",
+    "PRDLST_TYPE": "주류",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한) '26.12.24, '26.12.25, '26.12.26",
+    "RTRVL_GRDCD_NM": "3등급"
+   },
+   "output": {
+    "summary": "밀양주조의 밀양아리랑막걸리가 소비기한을 사실과 다르게 연장 표시하여 회수된다.",
+    "hazardType": "표시기준",
+    "keyIdentifiers": {
+     "productName": "밀양아리랑막걸리",
+     "manufacturer": "밀양주조",
+     "mfgDate": null,
+     "expiry": "(소비기한) '26.12.24, '26.12.25, '26.12.26"
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.8,
+   "tokens": [
+    742,
+    106
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000237519",
+   "input": {
+    "PRDTNM": "남도메주",
+    "RTRVLPRVNS": "제조일자 미표시",
+    "BSSHNM": "농업회사법인(주)선재전통식품2",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "(제조일자) 미표시",
+    "DISTBTMLMT": "(소비기한) 제조일로부터 1년",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "농업회사법인(주)선재전통식품2의 남도메주 제품이 제조일자 미표시로 인해 회수된다.",
+    "hazardType": "표시기준",
+    "keyIdentifiers": {
+     "productName": "남도메주",
+     "manufacturer": "농업회사법인(주)선재전통식품2",
+     "mfgDate": "(제조일자) 미표시",
+     "expiry": "(소비기한) 제조일로부터 1년"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.99,
+   "tokens": [
+    737,
+    112
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000232426",
+   "input": {
+    "PRDTNM": "딸기두바이쫀득쿠키",
+    "RTRVLPRVNS": "무등록 식품 제조.판매",
+    "BSSHNM": "낵스",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한)2027-02-13 ~ 2027-03-23",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "낵스에서 제조한 딸기두바이쫀득쿠키가 무등록 식품 제조·판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "딸기두바이쫀득쿠키",
+     "manufacturer": "낵스",
+     "mfgDate": null,
+     "expiry": "2027-02-13 ~ 2027-03-23"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.26,
+   "tokens": [
+    736,
+    102
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000232404",
+   "input": {
+    "PRDTNM": "두바이쫀득쿠키",
+    "RTRVLPRVNS": "무등록 식품 제조.판매",
+    "BSSHNM": "낵스",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "(소비기한)2027-02-13 ~ 2027-03-23",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "낵스에서 제조한 두바이쫀득쿠키가 무등록 식품 제조·판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "두바이쫀득쿠키",
+     "manufacturer": "낵스",
+     "mfgDate": null,
+     "expiry": "2027-02-13 ~ 2027-03-23"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 1.99,
+   "tokens": [
+    733,
+    96
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000226602",
+   "input": {
+    "PRDTNM": "멍게젓",
+    "RTRVLPRVNS": "무신고 소분판매",
+    "BSSHNM": "대일종합식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "2027-04-01",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "대일종합식품의 멍게젓이 무신고 소분판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "멍게젓",
+     "manufacturer": "대일종합식품",
+     "mfgDate": null,
+     "expiry": "2027-04-01"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.5,
+   "tokens": [
+    718,
+    83
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000226609",
+   "input": {
+    "PRDTNM": "낙지젓",
+    "RTRVLPRVNS": "무신고 소분판매",
+    "BSSHNM": "대일종합식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "250g(2026-09-15), 250g(2026-12-15), 500g(2026-12-15), 500g(2027.04.01.)",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "대일종합식품의 낙지젓이 무신고 소분판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "낙지젓",
+     "manufacturer": "대일종합식품",
+     "mfgDate": null,
+     "expiry": "250g(2026-09-15), 250g(2026-12-15), 500g(2026-12-15), 500g(2027.04.01.)"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.48,
+   "tokens": [
+    755,
+    120
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000226612",
+   "input": {
+    "PRDTNM": "순태젓",
+    "RTRVLPRVNS": "무신고 소분판매",
+    "BSSHNM": "대일종합식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "250g(2026.12.15.), 500g(2026.09.15.,2026.12.15., 2027.04.01)",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "대일종합식품의 순태젓이 무신고 소분판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "순태젓",
+     "manufacturer": "대일종합식품",
+     "mfgDate": null,
+     "expiry": null
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.16,
+   "tokens": [
+    746,
+    75
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000226614",
+   "input": {
+    "PRDTNM": "꼴뚜기젓",
+    "RTRVLPRVNS": "무신고 소분 판매",
+    "BSSHNM": "대일종합식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "2027.04.01., 2026.12.15.",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "대일종합식품의 꼴뚜기젓이 무신고 소분 판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "꼴뚜기젓",
+     "manufacturer": "대일종합식품",
+     "mfgDate": null,
+     "expiry": "2027.04.01., 2026.12.15."
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.14,
+   "tokens": [
+    728,
+    95
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000226613",
+   "input": {
+    "PRDTNM": "명란젓",
+    "RTRVLPRVNS": "무신고 소분판매",
+    "BSSHNM": "대일종합식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "2026-12-15",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "대일종합식품의 명란젓이 무신고 소분판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "명란젓",
+     "manufacturer": "대일종합식품",
+     "mfgDate": null,
+     "expiry": "2026-12-15"
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 1.87,
+   "tokens": [
+    717,
+    81
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000226611",
+   "input": {
+    "PRDTNM": "오징어젓",
+    "RTRVLPRVNS": "무신고 소분 판매",
+    "BSSHNM": "대일종합식품",
+    "PRDLST_TYPE": "가공식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "250g(2026-09-15),250g(2026-12-15),500g(2026-12-15),500g(2027-04-15),500g(2027-04-01)",
+    "RTRVL_GRDCD_NM": "1등급"
+   },
+   "output": {
+    "summary": "대일종합식품의 오징어젓이 무신고 소분 판매로 인해 회수된다.",
+    "hazardType": "영업·신고 위반",
+    "keyIdentifiers": {
+     "productName": "오징어젓",
+     "manufacturer": "대일종합식품",
+     "mfgDate": null,
+     "expiry": null
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.25,
+   "tokens": [
+    761,
+    77
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000213388",
+   "input": {
+    "PRDTNM": "가르시니아",
+    "RTRVLPRVNS": "이상사례와 해당 제품과의 인과관계 가능성이 매우 높은 수준으로 위해가 발생할 우려가 있음",
+    "BSSHNM": "주식회사 네추럴웨이",
+    "PRDLST_TYPE": "건강기능식품",
+    "MNFDT": "데이터없음",
+    "DISTBTMLMT": "2027.4.17.",
+    "RTRVL_GRDCD_NM": ""
+   },
+   "output": {
+    "summary": "주식회사 네추럴웨이의 건강기능식품 가르시니아가 이상사례 발생 우려로 회수된다.",
+    "hazardType": "기타",
+    "keyIdentifiers": {
+     "productName": "가르시니아",
+     "manufacturer": "주식회사 네추럴웨이",
+     "mfgDate": null,
+     "expiry": "2027.4.17."
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 1.98,
+   "tokens": [
+    740,
+    86
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000162218",
+   "input": {
+    "PRDTNM": "그라시아 쿠앤크",
+    "RTRVLPRVNS": "금속이물 혼입가능성이 있음",
+    "BSSHNM": "(주)빙그레",
+    "PRDLST_TYPE": "축산물",
+    "MNFDT": "제조연월일 2022.11.28, 2022.11.29, 2022.12.12, 2022.12.19, 2022.12.20",
+    "DISTBTMLMT": "없음",
+    "RTRVL_GRDCD_NM": "자율회수"
+   },
+   "output": {
+    "summary": "(주)빙그레의 그라시아 쿠앤크 제품이 금속 이물 혼입 가능성으로 인해 회수된다.",
+    "hazardType": "이물",
+    "keyIdentifiers": {
+     "productName": "그라시아 쿠앤크",
+     "manufacturer": "(주)빙그레",
+     "mfgDate": "제조연월일 2022.11.28, 2022.11.29, 2022.12.12, 2022.12.19, 2022.12.20",
+     "expiry": null
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 4.55,
+   "tokens": [
+    757,
+    121
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000158400",
+   "input": {
+    "PRDTNM": "쇼콜라",
+    "RTRVLPRVNS": "세균수 기준 초과",
+    "BSSHNM": "대보푸드 주식회사",
+    "PRDLST_TYPE": "축산물",
+    "MNFDT": "2022-09-01",
+    "DISTBTMLMT": "해당 없음.",
+    "RTRVL_GRDCD_NM": ""
+   },
+   "output": {
+    "summary": "대보푸드 주식회사의 축산물 쇼콜라 제품이 세균수 기준 초과로 회수된다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "쇼콜라",
+     "manufacturer": "대보푸드 주식회사",
+     "mfgDate": "2022-09-01",
+     "expiry": null
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 1.98,
+   "tokens": [
+    712,
+    79
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000104326",
+   "input": {
+    "PRDTNM": "서울 찰진 옥수수",
+    "RTRVLPRVNS": "대장균군 및 세균수 기준초과 부적합",
+    "BSSHNM": "(유)대원푸드",
+    "PRDLST_TYPE": "축산물",
+    "MNFDT": "2019-10-01",
+    "DISTBTMLMT": "없음",
+    "RTRVL_GRDCD_NM": ""
+   },
+   "output": {
+    "summary": "(유)대원푸드의 서울 찰진 옥수수가 대장균군 및 세균수 기준초과로 회수됩니다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "서울 찰진 옥수수",
+     "manufacturer": "(유)대원푸드",
+     "mfgDate": "2019-10-01",
+     "expiry": null
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.08,
+   "tokens": [
+    723,
+    89
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000066069",
+   "input": {
+    "PRDTNM": "영양공급백",
+    "RTRVLPRVNS": "총용출량 검사 부적합",
+    "BSSHNM": "(주)가주헬스케어",
+    "PRDLST_TYPE": "기구용기포장",
+    "MNFDT": "2018.01.03",
+    "DISTBTMLMT": "",
+    "RTRVL_GRDCD_NM": "자율회수"
+   },
+   "output": {
+    "summary": "(주)가주헬스케어의 영양공급백이 총용출량 검사 부적합으로 회수된다.",
+    "hazardType": "기타",
+    "keyIdentifiers": {
+     "productName": "영양공급백",
+     "manufacturer": "(주)가주헬스케어",
+     "mfgDate": "2018.01.03",
+     "expiry": null
+    },
+    "severityHint": "낮음"
+   },
+   "latency_s": 2.46,
+   "tokens": [
+    720,
+    85
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000030501",
+   "input": {
+    "PRDTNM": "리얼 피스타치오",
+    "RTRVLPRVNS": "원재료(볶음피스타치오) 자가품질검사 결과 아플라톡신 기준 초과",
+    "BSSHNM": "동그린주식회사",
+    "PRDLST_TYPE": "축산물",
+    "MNFDT": "2016.06.25",
+    "DISTBTMLMT": "표시대상아님",
+    "RTRVL_GRDCD_NM": ""
+   },
+   "output": {
+    "summary": "동그린주식회사의 축산물 '리얼 피스타치오'가 원재료인 볶음피스타치오에서 아플라톡신 기준 초과로 회수된다.",
+    "hazardType": "화학",
+    "keyIdentifiers": {
+     "productName": "리얼 피스타치오",
+     "manufacturer": "동그린주식회사",
+     "mfgDate": "2016.06.25",
+     "expiry": null
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.57,
+   "tokens": [
+    738,
+    97
+   ],
+   "flags": []
+  },
+  {
+   "seq": "3000024160",
+   "input": {
+    "PRDTNM": "후레쉬캔디 초코맛",
+    "RTRVLPRVNS": "리스테리아 모노사이토제네스 검출",
+    "BSSHNM": "(주)주한산업",
+    "PRDLST_TYPE": "축산물",
+    "MNFDT": "2016.04.04",
+    "DISTBTMLMT": "표시대상아님",
+    "RTRVL_GRDCD_NM": ""
+   },
+   "output": {
+    "summary": "(주)주한산업의 후레쉬캔디 초코맛에서 리스테리아 모노사이토제네스가 검출되어 회수 조치됩니다.",
+    "hazardType": "미생물",
+    "keyIdentifiers": {
+     "productName": "후레쉬캔디 초코맛",
+     "manufacturer": "(주)주한산업",
+     "mfgDate": "2016.04.04",
+     "expiry": null
+    },
+    "severityHint": "높음"
+   },
+   "latency_s": 2.42,
+   "tokens": [
+    727,
+    98
+   ],
+   "flags": []
+  }
+ ]
+}

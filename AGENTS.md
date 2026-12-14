@@ -1,17 +1,18 @@
 # Safeoo: AI 개발 공통 지침
 
-> AI 코딩 도구가 매 세션 자동으로 읽는 파일이다(Codex 등은 `AGENTS.md`를 바로, Claude Code는 `CLAUDE.md`의 `@AGENTS.md`를 거쳐). 자동으로 읽지 못하는 도구(웹 채팅 등)는 세션 시작 때 이 파일과 작업 파일을 붙여 넣는다. 짧게 유지한다. 변경은 PR로 팀 합의(초안: A).
+> AI 코딩 도구가 매 세션 자동으로 읽는 파일이다(Codex 등은 `AGENTS.md`를 바로, Claude Code는 `CLAUDE.md`의 `@AGENTS.md`를 거쳐). 자동으로 읽지 못하는 도구(웹 채팅 등)는 세션 시작 때 이 파일과 작업 파일을 붙여 넣는다. 짧게 유지한다. 변경은 PR로 팀 합의(초안: 윤수).
 > 상태: ⓪ 초안(2026-12-11), 팀 합의 중. 무엇을 만드는지는 `PROJECT_SPEC.md`, 이 파일은 **어떻게** 만드는지를 정한다.
 
 ## 1. 세션 시작
 
-1. 사용자가 담당(A/B/C)을 알려준다. **모르면 작업 전에 먼저 묻는다.**
+1. 사용자가 누구인지(윤수/예원/찬솔) 알려준다. **모르면 작업 전에 먼저 묻는다.**
+   - 파일·브랜치에는 영문 이름을 쓴다: 윤수 `yunsu`, 예원 `yewon`, 찬솔 `chansol`.
 2. 아래 순서로 읽는다.
 
 | 문서 | 용도 | 읽는 법 |
 |---|---|---|
-| `docs/tasks/{담당}.md` | 지금 할 작업, 참고할 명세 절, 완료 기준 | 먼저 전부 |
-| `docs/logs/{담당}.md` | 이전 결정·미해결 문제 | 최근 항목. STEP 3 인계 때는 앞 담당자의 로그도 |
+| `docs/tasks/{영문 이름}.md` | 지금 할 작업, 참고할 명세 절, 완료 기준 | 먼저 전부 |
+| `docs/logs/{영문 이름}.md` | 이전 결정·미해결 문제 | 최근 항목. STEP 3 인계 때는 앞 담당자의 로그도 |
 | `PROJECT_SPEC.md` | 무엇을 만드는가 (단일 원본) | **통째로 읽지 않는다.** tasks 파일에 적힌 절만 |
 | `docs/CONVENTIONS.md` | 코드·설계·테스트 규칙 | **코드를 쓰기 전에** 읽는다 |
 | `docs/TEAM_PLAN.md` §2 | 작업 순서·선행 조건·담당 | 필요할 때 |
@@ -22,7 +23,7 @@
 - 다른 담당자의 패키지·영역을 임의로 수정하지 않는다.
 - 공통 데이터 계약(DB, CSV, 공통 API) 변경이 필요하면 직접 바꾸지 않고 제안한다.
 - 구현 후 테스트를 실행하고 결과를 검증한다.
-- 의미 있는 기술 결정과 문제 해결 과정을 `docs/logs/{담당}.md`에 기록한다.
+- 의미 있는 기술 결정과 문제 해결 과정을 `docs/logs/{영문 이름}.md`에 기록한다.
 - API 키·비밀번호를 코드·문서·로그에 남기지 않는다.
 - 사람의 개입은 중요한 설계 결정과 결과 검증으로 최소화한다.
 
@@ -33,8 +34,8 @@
   - `dev`: 작업 브랜치의 분기·merge 대상. 항상 최신 `dev`에서 분기하고, PR도 `dev`로 올린다.
   - `main`: 보존용. 최초 커밋(⓪) 한 번만 직접 push했고, 이후에는 제출 전에 `dev` → `main` PR로 한 번 합친다. 그 전까지 `main`은 갱신하지 않는다.
   - `main`·`dev` 모두 직접 커밋·push하지 않는다(브랜치 보호를 걸지 않으므로 사람이 지킨다).
-- 이름: `{타입}/{담당}-{작업}`. 작업은 영어 소문자 kebab-case 2~4단어.
-  예: `docs/a-csv-contract`, `docs/b-erd`, `feat/a-basic-ingest`, `feat/c-notice-job`, `fix/b-negative-stock`
+- 이름: `{타입}/{영문 이름}-{작업}`. 작업은 영어 소문자 kebab-case 2~4단어.
+  예: `docs/yunsu-csv-contract`, `docs/yewon-erd`, `feat/yunsu-basic-ingest`, `feat/chansol-notice-job`, `fix/yewon-negative-stock`
 - 브랜치 하나 = 작업 하나. merge 후 삭제.
 - PR 직전 `git fetch && git rebase origin/dev` 후 테스트를 다시 실행한다. 충돌은 작성자가 해결한다.
 
@@ -53,11 +54,12 @@
   - `spec`: `PROJECT_SPEC.md`와 그 파생 문서(`USE_CASE_DIAGRAM.md` 등)
   - `team`: 협업 문서(`AGENTS.md`·`CLAUDE.md`, `docs/CONVENTIONS.md`, `docs/TEAM_PLAN.md`, PR 템플릿, `docs/tasks/`, `docs/logs/`)
   - 예: `docs(spec): CSV 계약 컬럼과 필수 여부 확정` / `docs(team): Flyway 파일 이름 규칙 추가`
-- 예: `feat(ingest): 거래 적재 Writer에 INSERT IGNORE와 잔량 UPSERT 적용`
+- 예: `feat(ingest): 거래 적재 Writer에 ON CONFLICT 멱등 INSERT와 잔량 UPSERT 적용`
   / `perf(ingest): chunk 1000→5000 조정, 100만 건 적재 412s→188s`
 - 커밋 하나 = 변경 하나. 컴파일이 깨진 커밋 금지.
 - 비밀값(`.env`, 키, 비밀번호)과 생성물(대량 CSV, PDF, 로그) 커밋 금지.
-- 작업 단위가 끝나면 `docs/logs/{담당}.md`를 갱신한다.
+- 커밋 메시지·PR 본문에 AI 도구의 공동 작성자(`Co-Authored-By`)나 생성 표기를 넣지 않는다. 작성자는 담당자다.
+- 작업 단위가 끝나면 `docs/logs/{영문 이름}.md`를 갱신한다.
 
 ## 4. PR 규칙
 
@@ -68,9 +70,9 @@
   - 공통 영역(CSV 계약, ERD·DB, 공통 Batch, 공통 환경, 공통 문서): 나머지 2명
   - 개인 기능: 1명 이상
 - 안정성 축 검수자(해당하면 반드시 지정)
-  - 처리 흐름(스케줄·처리량·동시 실행·조회 성능) → A
-  - 데이터 반영(검증·멱등·잔량·LOT 관계) → B
-  - 실패 처리(재시작·재처리·외부 API·AI 실패) → C
+  - 처리 흐름(스케줄·처리량·동시 실행·조회 성능) → 윤수
+  - 데이터 반영(검증·멱등·잔량·LOT 관계) → 예원
+  - 실패 처리(재시작·재처리·외부 API·AI 실패) → 찬솔
 - 코멘트 머리표: `[필수]` `[제안]` `[질문]`. `[필수]`가 남아 있으면 merge하지 않는다.
 - 모든 PR은 Merge commit으로 합친다. 승인 후 작성자가 직접 merge한다.
   - 작업 브랜치의 커밋이 `dev`에 그대로 남으므로 §3 커밋 규칙(커밋 하나 = 변경 하나, 컴파일이 깨진 커밋 금지)을 지킨다.
@@ -81,11 +83,11 @@
 ## 5. 코드·테스트 핵심 (자세한 내용과 예시: `docs/CONVENTIONS.md`)
 
 - 패키지는 `PROJECT_SPEC.md` §11의 계층형(`config`, `scheduler`, `batch`, `pdf`, `ai`, `domain`, `dao`, `service`, `controller`). 명세와 같은 용어를 쓴다.
-- 거래 적재는 SQL 중심(`INSERT IGNORE`, UPSERT), LOT 추적·대시보드·재고 조회는 SQL → DTO.
+- 거래 적재는 SQL 중심(`ON CONFLICT`, `RETURNING`), LOT 추적·대시보드·재고 조회는 SQL → DTO.
 - 거래 8종은 enum `TxnType`에 부호·규칙. 상태는 enum의 허용 전이 표 + `transitTo(next)`, 불가능한 전이는 예외, API에서는 409.
 - 외부 데이터(I0490, LLM 응답)는 변환 클래스 한 곳에서만 바꾼다. AI 기능은 인터페이스 + AI 구현 / AI 꺼짐 구현 / 테스트 가짜.
 - 금지: 구현이 하나뿐인 인터페이스(외부 API·LLM·시간·파일 경계와 MyBatis 매퍼는 예외), `BaseService`·제네릭 `BaseDao`, 이유를 한 줄로 설명 못 하는 패턴.
-- 테스트: 단위는 Spring 없는 JUnit 5, DB 테스트는 실제 MySQL(H2 등 메모리 DB 금지), 실제 외부 API 호출 금지, 시간은 `Clock` 주입.
+- 테스트: 단위는 Spring 없는 JUnit 5, DB 테스트는 실제 PostgreSQL(H2 등 메모리 DB 금지), 실제 외부 API 호출 금지, 시간은 `Clock` 주입.
 - 규칙마다 테스트한다. 배치 테스트는 불변식 SQL(거래 합계 = 잔량, 음수 재고 0)로 끝낸다.
 - 통과시키려고 테스트를 고치지 않는다. 기대값은 구현이 아니라 명세에서 계산한다.
 - 버그 수정은 재현 테스트부터. 실패 테스트나 `@Disabled`가 있으면 merge 금지.
@@ -107,7 +109,7 @@
 
 ---
 
-## 부록: GitHub 저장소 설정 (⓪에서 A가 적용)
+## 부록: GitHub 저장소 설정 (⓪에서 윤수가 적용)
 
 | 항목 | 설정 |
 |---|---|
