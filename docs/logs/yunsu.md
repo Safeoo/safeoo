@@ -197,9 +197,8 @@
 - 경고 2개는 예상한 것: MyBatis 매퍼 없음, Flyway 마이그레이션 없음(⑥ 전)
 
 ### 미해결
-- PR #6(DB 결정) 합의 전이다. 이 브랜치는 PR #6 위에서 만들었으니 #6 merge 후 `dev`로 rebase해서 PR을 올린다.
 - Spring Batch 6은 5와 API가 일부 다르다. ⑨부터 5 기준 예제를 그대로 쓰지 않는다(`AGENTS.md` §7).
-- C: Spring AI는 Boot 4와 호환되는 버전을 골라야 한다.
+- 찬솔: Spring AI는 Boot 4와 호환되는 버전을 골라야 한다.
 - health 상세(`show-details: always`)는 로컬 확인용이다. F08 인증 때 다시 정한다.
 - Testcontainers는 넣지 않았다. 지금은 Docker DB 하나로 충분하고, 배치 테스트가 늘어 DB 격리가 필요해지면 ⑨ 이후에 검토한다.
 

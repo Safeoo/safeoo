@@ -6,7 +6,7 @@
 ## 현재 작업
 1. ⓪ Git 저장소·문서 구조·`AGENTS.md` 초안 — 완료 (12-11)
 2. ① 데이터 설계 (12-11 오후) — 명세 §7.1·§8.2 확정안과 `docs/samples/` 작성 완료, PR 검수 대기
-3. ⑤ 프로젝트 환경 구축 (12-14) — DB 선정 PR #6(DEC-019, 합의 대기), `feat/a-env-setup` 로컬 검증 완료
+3. ⑤ 프로젝트 환경 구축 (12-14) — DB 선정 PR #6 merge(DEC-019), `feat/yunsu-env-setup` 로컬 검증 완료
 
 ## 참고할 명세
 - ⓪: `docs/TEAM_PLAN.md` §1, §8, §10 / `PROJECT_SPEC.md` §11 (저장소 구조·보안)
