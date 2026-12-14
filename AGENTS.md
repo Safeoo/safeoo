@@ -102,10 +102,23 @@
 - 다른 담당 영역의 파일은 수정하기 전에 사용자에게 알린다.
 - 공통 문서(`PROJECT_SPEC.md`, `AGENTS.md`, `docs/CONVENTIONS.md`, `docs/TEAM_PLAN.md`) 변경은 별도 PR로 제안한다.
 
-## 7. 이후 채울 절 (⑤ 환경 구축 때)
+## 7. 실행·빌드·테스트
 
-- 실행 방법: (⑤에서 작성)
-- 빌드·테스트 명령: (⑤에서 작성)
+필요한 것: JDK 17, Docker Desktop. 버전: Spring Boot 4.1, Spring Batch 6, PostgreSQL 18. Spring Batch 5 예제 코드를 그대로 쓰지 않는다(API가 일부 다르다).
+
+**처음 한 번**
+1. 루트에서 `.env.example`을 `.env`로 복사하고 `DB_PASSWORD`, `DB_ADMIN_PASSWORD`를 채운다. 나머지는 기본값 그대로 쓴다.
+2. 루트에서 `docker compose up -d`. `docker compose ps`에서 `healthy`가 되면 준비된 것이다.
+
+**실행** (`backend/`에서, Windows PowerShell은 `.\gradlew.bat`)
+- 앱 실행: `./gradlew bootRun` → http://localhost:8080/actuator/health 가 `UP`
+- 빌드(테스트 포함): `./gradlew build`
+- 테스트만: `./gradlew test`. 테스트는 떠 있는 Docker DB를 쓴다(H2 금지). DB가 꺼져 있으면 연결 거부로 실패한다.
+
+**DB**
+- 접속: `docker compose exec db psql -U safeoo_app -d safeoo`
+- 전부 지우고 처음부터: `docker compose down -v` 후 `up -d`. 비밀번호를 바꿀 때도 이렇게 한다(앱 계정은 데이터 볼륨이 비어 있을 때만 만들어진다).
+- 테이블은 Flyway가 앱 시작 때 만든다: `backend/src/main/resources/db/migration/` (§3 파일 이름 규칙). Spring Batch 메타 테이블(`batch_*`)은 Spring이 따로 만든다.
 
 ---
 

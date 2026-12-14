@@ -167,3 +167,41 @@
 
 ### 다음
 - ⑤ 환경 구축 (`feat/a-env-setup`)
+
+## 2026-12-14 · ⑤ 프로젝트 환경 구축
+
+### 구현
+- `backend/`: Spring Initializr로 생성(Java 17, Spring Boot 4.1.3, Gradle, 패키지 `com.safeoo`). 의존성: Web MVC, Batch(JDBC), MyBatis, PostgreSQL, Flyway, Validation, Actuator
+- `docker-compose.yml`: PostgreSQL 18, 시간대 Asia/Seoul, 상태 확인(`pg_isready`), 데이터 볼륨
+- `docker/postgres/init/01-create-app-user.sh`: 앱 계정 생성, safeoo DB와 `public` 스키마의 소유자로 지정
+- `application.yml`: `.env` 읽기, DB 연결, Flyway, Batch 메타 테이블, MyBatis, health
+- `DatabaseConnectionTest`: PostgreSQL 18 연결, 세션 시간대 KST, Batch 메타 테이블 생성
+- `AGENTS.md` §7 실행·빌드·테스트, `README.md` 실행 방법, `.env.example` DB 절, 명세 §11.1 버전 표기
+
+### 결정과 이유
+- **Spring Boot 4.1.3**: 명세에는 3.x였지만 Initializr가 4.0 이상만 제공한다. 4.2.0은 MyBatis 스타터(4.1.0)의 지원 범위(4.2.0 미만) 밖이라 4.1의 최신 안정판을 골랐다. Spring Batch도 6이 된다.
+- **Batch 스타터는 `spring-boot-starter-batch-jdbc`**: Boot 4부터 기본 Batch 스타터는 DB 없이 메모리에 실행 정보를 둔다. 재시작(⑪)과 실행 이력 화면(F07-02)에는 DB에 저장하는 JDBC 방식이 필요하다.
+- **Batch 메타 테이블은 Spring 스크립트로 생성(`initialize-schema: always`)**: Flyway 파일로 만들면 B의 마이그레이션 번호와 섞인다. 이미 있으면 건너뛴다(테스트 2회 연속 실행으로 확인).
+- **앱 시작 때 Job 자동 실행 끔(`spring.batch.job.enabled: false`)**: 실행은 스케줄러와 수동 실행 API가 맡는다.
+- **설정값은 루트 `.env` 하나**: `docker compose`와 앱이 같은 파일을 읽는다(`spring.config.import`). 값이 한 곳에만 있어 어긋나지 않는다.
+- **앱 계정 = DB 소유자(슈퍼유저 아님)**: Flyway의 테이블 생성과 `pg_trgm` 설치(신뢰 확장이라 소유자면 가능)는 되고, 다른 DB·서버 설정 권한은 없다.
+- **JVM 시간대 KST·인코딩 UTF-8 고정(`build.gradle`)**: JDBC 세션 시간대가 JVM 시간대를 따른다. Windows의 Java 17 기본 인코딩이 CP949라 한글 소스·CSV가 깨질 수 있다.
+- **`reWriteBatchedInserts=true`**: 적재 처리량을 위해 켰다. 행별 영향 수를 잃으므로 새 행 판별은 `RETURNING`으로만 한다(DB 선정 항목의 주의).
+
+### 검증
+- `docker compose up -d` → `healthy`, init 스크립트 실행 확인
+- 앱 계정 확인: `safeoo_app`, 슈퍼유저 아님, safeoo DB 소유자, 시간대 Asia/Seoul, 서버 18.7
+- `pg_trgm` 한글 확인(앱 계정으로 설치 → 확인 → 삭제): `similarity('백설 국내산 참기름','백설참기름')` 0.308, `'참기름'·'들기름'` 0.143, `'참기름'·'고추장'` 0.000. GIN 인덱스에서 `LIKE '%참기%'` 검색 성공. 기본 로케일 `en_US.utf8`에서 한글 trigram이 만들어진다.
+- `./gradlew test`: 4개 통과(연결 테스트 3, contextLoads 1). `--rerun-tasks`로 한 번 더 실행해도 통과(메타 테이블이 있을 때 재시작)
+- `./gradlew bootRun` → `/actuator/health` `UP`, db `UP`
+- 경고 2개는 예상한 것: MyBatis 매퍼 없음, Flyway 마이그레이션 없음(⑥ 전)
+
+### 미해결
+- PR #6(DB 결정) 합의 전이다. 이 브랜치는 PR #6 위에서 만들었으니 #6 merge 후 `dev`로 rebase해서 PR을 올린다.
+- Spring Batch 6은 5와 API가 일부 다르다. ⑨부터 5 기준 예제를 그대로 쓰지 않는다(`AGENTS.md` §7).
+- C: Spring AI는 Boot 4와 호환되는 버전을 골라야 한다.
+- health 상세(`show-details: always`)는 로컬 확인용이다. F08 인증 때 다시 정한다.
+- Testcontainers는 넣지 않았다. 지금은 Docker DB 하나로 충분하고, 배치 테스트가 늘어 DB 격리가 필요해지면 ⑨ 이후에 검토한다.
+
+### 다음
+- ⑦ 샘플 CSV·마스터 데이터 (⑥ DDL 확정 후 마스터 seed)
