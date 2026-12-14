@@ -38,7 +38,7 @@
 
 | 영역 | 기술 |
 |---|---|
-| Backend | Java 17, Spring Boot 3, Spring Batch 5, Spring Scheduler, MyBatis |
+| Backend | Java 17, Spring Boot 4.1, Spring Batch 6, Spring Scheduler, MyBatis, Gradle |
 | Database | PostgreSQL 18, Flyway |
 | AI | Spring AI (OpenAI 호환) |
 | PDF | Openhtmltopdf, Jsoup |
