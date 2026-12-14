@@ -1,0 +1,31 @@
+# 로컬 개발용 PostgreSQL (DEC-019). 값은 루트 .env에서 읽는다(.env.example 참고).
+# 실행: docker compose up -d  /  상태: docker compose ps  /  중지: docker compose down
+services:
+  db:
+    image: postgres:18
+    environment:
+      # 관리자 계정: 컨테이너 초기화에만 쓴다. 앱은 아래 init 스크립트가 만드는 앱 계정을 쓴다.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?.env에 DB_ADMIN_PASSWORD를 채우세요}
+      POSTGRES_DB: ${DB_NAME:-safeoo}
+      APP_DB_USER: ${DB_USERNAME:?.env에 DB_USERNAME을 채우세요}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?.env에 DB_PASSWORD를 채우세요}
+      TZ: Asia/Seoul
+      PGTZ: Asia/Seoul
+    # 모든 시각은 KST (PROJECT_SPEC §7 기준 시각)
+    command: ["postgres", "-c", "timezone=Asia/Seoul"]
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18 이미지는 데이터 경로가 /var/lib/postgresql 아래로 바뀌었다
+      - pgdata:/var/lib/postgresql
+      # 데이터 볼륨이 비어 있을 때(최초 기동) 한 번만 실행된다
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${DB_NAME:-safeoo}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
