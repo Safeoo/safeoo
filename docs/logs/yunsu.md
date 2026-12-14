@@ -139,13 +139,17 @@
   - MySQL 8.4: 위 표의 중복 무시·새 행 판별·DDL 롤백 문제. 우회는 가능하다(아무것도 바꾸지 않는 `ON DUPLICATE KEY UPDATE`, 임시 테이블 비교). 하지만 핵심 작업마다 우회 코드를 두게 된다.
   - MariaDB: MySQL과 같은 문제가 있고, 한글 검색용 ngram 파서가 기본으로 없다.
   - H2·SQLite: 동시 쓰기와 대량 적재에 맞지 않는다. 테스트에서 메모리 DB를 쓰지 않는 규칙(`docs/CONVENTIONS.md`)과도 맞지 않는다.
-- **이 결정으로 정해지는 적재 방식** (§10.3, ⑨에서 구현)
-  - 거래: `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING …` → 돌려받은 행만 재고·계보·이동에 반영한다. 모두 같은 트랜잭션이다.
-  - 재고: `INSERT … ON CONFLICT (site_id, lot_id) DO UPDATE SET qty = inventory_balance.qty + EXCLUDED.qty`
+- **이 결정으로 정해지는 적재 방식** (§10.3, ⑨에서 구현. chunk 하나를 한 트랜잭션으로, **판정을 먼저 하고 INSERT는 나중에**)
+  1. 기존 거래 조회: 같은 거래 ID의 원장 행과 `content_hash`를 비교한다. 같으면 중복(`dup_rows`+1), 다르면 `TXN_CONFLICT` 격리. chunk 안에서 같은 ID가 두 번 나오는 경우도 여기서 거른다.
+  2. 음수 판정: 관련 `(site_id, lot_id)` 잔량을 `FOR UPDATE`로 조회하고, 파일 줄 순서대로 누적한다. 음수가 되는 행은 `NEGATIVE_STOCK` 격리하고 누적에서 뺀다(`docs/samples` 오류 샘플 15·16줄과 같은 규칙).
+  3. 통과한 행만 `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING …`
+  4. 돌려받은 행만 `(site_id, lot_id)`별로 합산해 재고 UPSERT(`ON CONFLICT (site_id, lot_id) DO UPDATE SET qty = inventory_balance.qty + EXCLUDED.qty`), 계보·이동 갱신
+  - INSERT를 먼저 하면 `NEGATIVE_STOCK`으로 격리할 행이 원장에 들어가고, 재처리 때 "이미 있는 거래"로 걸러져 영영 반영되지 않는다. 그래서 판정이 먼저다(PR #6 B 리뷰).
+  - 이 순서에서 중복은 1단계에서 거르므로, `RETURNING`은 새 행 판별의 주 수단이 아니라 동시 실행 같은 예외 상황의 최종 안전장치다. PostgreSQL을 고른 판단은 그대로다: 키 충돌만 정확히 무시하는 점과 트랜잭션 DDL은 이 순서에서도 장점이다.
 
 ### 주의 (⑨에서 지킬 것)
 - **새 행 판별은 `RETURNING` 결과로만 한다.** PostgreSQL JDBC도 `reWriteBatchedInserts=true`이면 배치 결과가 행별 성공 여부를 주지 않는다(`SUCCESS_NO_INFO`). 그래서 JDBC 배치의 영향 행 수로 판단하지 않는다. chunk를 여러 행 INSERT 한 문장으로 보내고 `RETURNING` 행을 받는다.
-- **재고 UPSERT 전에 chunk 안에서 `(site_id, lot_id)`별로 합산한다.** 한 문장의 `ON CONFLICT DO UPDATE`가 같은 행을 두 번 바꾸면 PostgreSQL이 오류를 낸다. 한 chunk에 같은 LOT 거래가 여러 건 있으면 이 경우가 생긴다.
+- **재고 UPSERT 전에 chunk 안에서 `(site_id, lot_id)`별로 합산한다.** 한 문장의 `ON CONFLICT DO UPDATE`가 같은 행을 두 번 바꾸면 PostgreSQL이 오류를 낸다. 한 chunk에 같은 LOT 거래가 여러 건 있으면 이 경우가 생긴다. 합산은 2단계 음수 판정을 통과한 행으로만 한다. 합산만 하면 최종 잔량이 양수여도 중간 음수를 놓친다(PR #6 B 리뷰).
 
 ### 검증
 - 이 항목은 문서 결정이다. 실제 확인은 ⑤에서 한다.

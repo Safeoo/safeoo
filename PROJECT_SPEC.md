@@ -718,7 +718,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 | Job | 파라미터 | Step | 유형 | 재시작·트랜잭션 |
 |---|---|---|---|---|
 | `fileScanJob` | runAt | scanStep | Tasklet | `.done` 검사·해시·행수 → `ingest_file` 등록, 파일별 ingest Job 순차 실행 |
-| `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer: `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING`으로 새로 들어간 행만 받아 balance UPSERT(`ON CONFLICT … DO UPDATE`, chunk 안에서 `(site_id, lot_id)`별 합산 후)·genealogy·transfer 갱신(같은 트랜잭션). 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
+| `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer(chunk 하나 = 한 트랜잭션, 판정 후 INSERT): ① 같은 거래 ID의 기존 거래를 조회해 `content_hash` 비교, 같으면 중복(`dup_rows`+1), 다르면 `TXN_CONFLICT` 격리(chunk 안 중복 ID 포함) ② 관련 `(site_id, lot_id)` 잔량을 `FOR UPDATE`로 조회하고 파일 줄 순서대로 누적, 음수가 되는 행은 `NEGATIVE_STOCK` 격리하고 누적에서 제외 ③ 통과한 행만 `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING` ④ 돌려받은 행만 `(site_id, lot_id)`별 합산해 balance UPSERT(`ON CONFLICT … DO UPDATE`)·genealogy·transfer 갱신. 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
 | | | finalizeStep | Tasklet | 집계 카운트, 상태 확정, archive 이동 |
 | `reconciliationJob` | runAt | transferMatchStep → freshnessStep | Tasklet | 재실행 안전(상태 재계산) |
 | `recallNoticeJob` | runDate | fetchStep(Tasklet, 페이지 루프, 원문 staging) → upsertStep(Chunk) → ruleMatchStep → aiSummaryStep(Chunk 10, fault-tolerant, skip 시 AI_FAILED) → aiMatchStep → pdfReportStep | 혼합 | Step 간 전달은 ExecutionContext promotion(신규·변경 공고 ID 목록, 수집 건수). `report` UNIQUE(type,date)로 PDF 재생성 시 덮어쓰기 |
