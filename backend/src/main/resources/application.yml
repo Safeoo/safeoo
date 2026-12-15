@@ -38,3 +38,14 @@ management:
     health:
       # 로컬 확인용으로 DB 상태까지 보여준다. F08 인증 적용 때 다시 정한다.
       show-details: always
+
+safeoo:
+  # 식약처 I0490 (PROJECT_SPEC §8.5, §10.7). 키는 루트 .env의 I0490_API_KEY. 없으면 앱은 뜨고 수집할 때 실패한다
+  i0490:
+    # http: 실제 호출 / fixture: ../fixtures/i0490/responses.json (키 없는 로컬 시연)
+    mode: ${I0490_MODE:http}
+    api-key: ${I0490_API_KEY:}
+    base-url: https://openapi.foodsafetykorea.go.kr/api
+    page-size: 1000
+    connect-timeout: 5s
+    read-timeout: 30s
