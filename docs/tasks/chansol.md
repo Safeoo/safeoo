@@ -36,5 +36,6 @@
 
 ## 다음 작업
 - F05-01~03 공고 수집 Job·upsert·규칙 매칭 (12-15). ⑤가 늦으면 `I0490Client`·변환 클래스·fixture 테스트부터 한다.
+  - 같은 PR에 `backend/settings.gradle`에 Gradle toolchain 자동 내려받기(`org.gradle.toolchains.foojay-resolver-convention`)를 추가한다. ⑤(PR #9)는 JDK 17이 없으면 빌드가 실패한다.
 - F06-01 공고 AI 요약 Step (12-16)
 - ⑪ 3-3 장애 복구: RC-01~09를 배치 통합 테스트로 (12-17)
