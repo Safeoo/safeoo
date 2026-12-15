@@ -106,3 +106,39 @@
 
 ### 다음
 - F05-01~03 공고 수집 Job·upsert·규칙 매칭 (12-15)
+
+## 2026-12-15 · F05-01·F05-03 공고 수집·규칙 매칭 (DB 없는 부분)
+
+### 구현
+- `service.notice.i0490`: `I0490Client`(외부 경계) → `HttpI0490Client` / `FixtureI0490Client`, 응답 래퍼 `I0490Response`, 외부 DTO `I0490Row`, 변환 `I0490NoticeMapper`
+- `service.notice`: `NoticeFetcher`(페이지 루프), `NoticeRuleMatcher`, `ItemFinder`
+- `domain.notice`: `RecallNotice`, `DateRange`, `MatchMethod`, `RuleMatch`
+- `config`: `I0490Properties`(`safeoo.i0490.*`), `I0490Config`(모드별 구현 선택). `application.yml`, `.env.example`에 `I0490_MODE`
+- `backend/settings.gradle`: foojay toolchain 플러그인. JDK 25만 있는 PC에서 ⑤ 빌드가 실패했다
+
+### 결정과 이유
+- **⑥ DDL 전이라 DB를 쓰지 않는 부분만**: 공고 테이블을 내가 만들면 예원의 ⑥과 번호·내용이 겹친다. Job·upsert는 ⑥ 후에 붙인다.
+- **I0490 클라이언트 재시도 없음**: 실패하면 Step을 실패시키고 같은 runDate로 재시작한다(§10.7). INFO-700도 실패(19:30 실행에서 나오면 스케줄 이상).
+- **인증키 가리기**: RestClient 예외 메시지에 키가 든 URL이 들어간다. 메시지와 원인 예외 모두 `***`로 바꾸고, 원래 스택은 남긴다.
+- **키가 없어도 앱은 뜬다**: 키 검사는 호출할 때 한다. 키 없는 팀원의 `contextLoads`가 깨지지 않게.
+- **내용 해시 = 원문 19개 필드 고정 순서의 SHA-256**: 새 필드가 생겨도 해시는 그대로다. 필드 순서를 바꾸면 전체가 "변경"이 되니 바꾸지 않는다.
+- **날짜 범위**: 문구 안 날짜를 모두 찾아 가장 이른 날~가장 늦은 날. 실제 399건을 보고 형식을 정했다: `2026-12-09`, `2026.12.09.`, `2027. 5. 21.`, `20271130`, `'27.04.01.`, `27.8.25`, 여러 날짜 나열. 연월만(`2012.12~2013.04`), 상대 기간, "미표시" 등은 날짜 없음 → F05-05에서 전체 LOT 후보.
+- **바코드**: 쉼표로 여러 개가 오고(`8809003291000, 8809003291222`) "미표시", "무표시 제품" 같은 문구가 섞인다(399건 중 50건이 숫자만이 아님). 영문·숫자로만 된 조각만 쓴다.
+- **규칙 매칭**: 바코드로 하나라도 찾으면 품목제조보고번호는 보지 않는다(§7.4 순서). `ItemFinder`는 ⑥ 후 MyBatis 매퍼가 확장해 구현한다(매퍼는 인터페이스 1구현 금지의 예외).
+- **같은 공고가 두 페이지에 오면 나중 것을 남긴다**: 행 순서가 정렬되어 있지 않아 자연키로만 판단한다.
+
+### 검증
+- `./gradlew test --tests 'com.safeoo.service.*' --tests 'com.safeoo.config.*'`: 48개 통과
+  - HTTP는 `MockRestServiceServer`에 fixture 원문을 돌려줌(https 경로, CHNG_DT, `row` 없는 오류 응답, 네트워크 오류 시 키 가림)
+  - 매칭 순서를 일부러 깨뜨리면 `NoticeRuleMatcherTest`가 실패하는 것 확인
+- `./gradlew test` 전체: DB 테스트 4개 실패. 원인은 이 PC 환경이다(`.env`에 DB 값 없음, 5432 포트에 Docker가 아닌 PostgreSQL이 응답). 처음에는 `NoticeFetcher` 생성자가 둘이라 컨텍스트가 뜨지 않았고 `@Autowired`로 고쳤다.
+
+### 미해결
+- Docker DB로 `contextLoads`·`bootRun` 확인은 아직(Docker Desktop을 켜지 않음).
+- `ItemFinder` 실제 SQL, upsert, `match_candidate` 저장은 ⑥ 후.
+
+### #8 리뷰 반영
+- 복구 결과 비교에 `(site, source_txn_id)`별 `content_hash`를 추가했다. 키 목록과 수량 합계가 같아도 개별 거래 내용은 다를 수 있다는 의견. #8이 이 커밋 전에 merge되어 이 PR에 함께 넣었다.
+
+### 다음
+- 12-16: F06-01 공고 AI 요약 Step (Spring AI 2.0.x)
