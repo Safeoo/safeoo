@@ -16,6 +16,7 @@ logs/
 # 빌드 결과
 target/
 build/
+.gradle/
 
 # IDE
 .idea/

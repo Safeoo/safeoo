@@ -759,8 +759,8 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 
 | 영역 | 선택 | 근거 |
 |---|---|---|
-| 언어·런타임 | Java 17, Spring Boot 3.x, Maven | 팀 공통 역량, LTS 버전 |
-| 배치 | Spring Batch 5, Spring Scheduler | 대용량 증분 적재, 재시작, 주기 실행 |
+| 언어·런타임 | Java 17, Spring Boot 4.1, Gradle | 팀 공통 역량, LTS 버전 |
+| 배치 | Spring Batch 6, Spring Scheduler | 대용량 증분 적재, 재시작, 주기 실행 |
 | 데이터 접근 | MyBatis | 적재·조회 SQL을 직접 제어(`ON CONFLICT`, `RETURNING`) |
 | DB | PostgreSQL 18 + Flyway(DDL 버전 관리) | 멱등 적재(`ON CONFLICT`·`RETURNING`), 트랜잭션 DDL (DEC-019) / 팀 스키마 동기화 |
 | AI | Spring AI (OpenAI 호환), Jackson | Spring 기반 LLM·Tool Calling 지원, 벤더 비종속 |
