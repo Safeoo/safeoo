@@ -498,7 +498,7 @@ erDiagram
 ```
 
 ### 8.5 I0490 외부 데이터 계약 (`확정(공식 자료)` – 페이지 확인 2026-12-10, 래퍼·결과 코드 `확정(실호출)` 2026-12-11 샘플 키, 페이지 루프 `검증 필요`)
-- URL: `http://openapi.foodsafetykorea.go.kr/api/{keyId}/I0490/json/{startIdx}/{endIdx}[/CHNG_DT=YYYYMMDD]`
+- URL: `https://openapi.foodsafetykorea.go.kr/api/{keyId}/I0490/json/{startIdx}/{endIdx}[/CHNG_DT=YYYYMMDD]`. 공식 페이지 예시는 `http`지만 인증키가 URL 경로에 들어가므로 **`https`만 쓴다**(2026-12-14 발급 키로 https 응답 확인, http와 응답 동일).
 - 선택 파라미터: `CRET_DTM`(등록일), `PRDLST_REPORT_NO`, `CHNG_DT`(해당일 이후 변경분). 날짜는 `YYYYMMDD`만 허용(`2026-12-09`는 ERROR-302).
 - 제약: 1회 최대 1,000건(ERROR-336), 증분 파라미터 없으면 시간당 100회(INFO-320), 06~19시 300회(ERROR-503), 당일 변경분은 19시 이후(INFO-700, 실호출 확인), 증분 조회는 7일 이내(ERROR-303, 실호출 확인). 메타 "호출제한 2000"의 기준 단위는 미확인.
 - 응답 래퍼(실호출 확인): `{"I0490": {"total_count": "<문자열>", "row": [...], "RESULT": {"MSG": "...", "CODE": "INFO-000"}}}`
@@ -751,6 +751,44 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 ### 10.6 AI 증빙 위치 (R-10, R-11)
 `src/main/resources/prompts/` (런타임 프롬프트), `simulator/prompts/` (데이터 생성 프롬프트), `ai_call_log` 샘플 export, `docs/evidence/` (캡처). API 키는 어디에도 포함하지 않는다.
 
+### 10.7 외부 연동 설정 (I0490·LLM) – `설계 결정`(2026-12-14), 앱 동작 `검증 필요`(⑤ 이후)
+
+⑤ 환경 구축(PR #9)에는 들어가지 않았다. 아래 의존성과 설정은 I0490·AI를 처음 구현하는 PR(F05-01, F06-01)에서 넣는다. 값은 `.env` → 환경변수 → `application.yml` 순서로 주입하고, 키 값은 yml에 쓰지 않는다.
+
+**의존성**
+- Spring AI BOM + `spring-ai-starter-model-openai` (OpenAI 호환 API → SSAFY GMS). **Spring AI 2.0.x**를 쓴다. 2.0.x가 Spring Boot 4.0·4.1을 지원하고(⑤에서 Boot 4.1 확정), 2.1은 Boot 4.2 기준이라 맞지 않는다. Gradle: `implementation platform('org.springframework.ai:spring-ai-bom:2.0.x')`, 버전은 처음 추가하는 PR에서 그때의 2.0 최신 GA로 고정한다(2026-12 기준 2.0.2).
+  - 2.0은 1.x와 API가 일부 다르다(설정 키의 `.options` 제거, Tool Calling의 `internalToolExecutionEnabled`·`toolNames()` 삭제, 옵션 객체 불변). 1.x 예제를 그대로 쓰지 않는다.
+- HTTP 클라이언트는 Spring `RestClient`(Boot 기본)를 쓴다. I0490 전용 라이브러리는 추가하지 않는다.
+- 테스트: `spring-test`의 `MockRestServiceServer`로 I0490 HTTP를 대신한다. WireMock 등 추가 의존성은 쓰지 않는다.
+
+**환경변수와 설정 키**
+
+| 환경변수 (`.env`) | 설정 키 | 값·기본값 |
+|---|---|---|
+| `I0490_API_KEY` | `safeoo.i0490.api-key` | 필수. 없으면 수집 Step이 바로 실패한다(fixture 모드 제외) |
+| - | `safeoo.i0490.base-url` | `https://openapi.foodsafetykorea.go.kr/api` |
+| - | `safeoo.i0490.page-size` | `1000` (§8.5 최대값) |
+| - | `safeoo.i0490.connect-timeout` / `read-timeout` | `5s` / `30s` |
+| `LLM_API_KEY` | `spring.ai.openai.api-key` | 필수(`safeoo.ai.enabled=true`일 때) |
+| `LLM_BASE_URL` | `spring.ai.openai.base-url` | `https://gms.ssafy.io/gmsapi/api.openai.com` (**`/v1` 없이**. Spring AI 1.x는 `/v1/chat/completions`를 붙였다. 2.0은 내부에서 공식 `openai-java` SDK를 쓰므로 첫 실호출 때 `/v1` 포함 여부를 다시 확인한다) |
+| `LLM_MODEL` | `spring.ai.openai.chat.model` | `gpt-4.1-mini` (2.0에서 `chat.options.model`은 deprecated) |
+| - | `spring.ai.openai.chat.temperature` | `0`. 2.0부터 기본 temperature가 없으므로 반드시 지정한다 |
+| - | `spring.ai.retry.max-attempts` | `1` (아래 재시도 정책 참고. 2.0에서 키가 그대로인지 처음 추가할 때 확인한다) |
+| `SAFEOO_AI_ENABLED` | `safeoo.ai.enabled` | `true`. `false`면 AI 꺼짐 구현으로 수동 경로만 쓴다(CONVENTIONS §2.5) |
+
+**재시도·타임아웃 정책 (장애 복구 축)**
+- **재시도는 한 곳에서만 한다.** Spring AI 자체 재시도의 기본값은 최대 10회와 지수 백오프다. 이대로 두면 공고 1건에 수 분이 걸리고, 그 위에 Step 재시도(F06-01 최대 3회)까지 겹친다. 그래서 `spring.ai.retry.max-attempts=1`로 끄고, 재시도는 명세가 정한 단위에서만 한다.
+  - AI-SUM: 1건 실패 시 `AI_FAILED`로 기록하고 다음 실행에서 다시 시도한다. 3회 실패하면 `MANUAL_REQUIRED`가 된다(§7.4).
+  - AI-MATCH: 서버 검증 실패 시 1회 재요청하고, 그래도 실패하면 `AI_FAILED`가 된다(§10.4).
+  - I0490: 페이지 요청 실패 시 fetchStep을 실패시킨다. 같은 `runDate`로 재시작한다(`docs/RECOVERY_SCENARIOS.md` RC-11·RC-12).
+- LLM 타임아웃은 30s다(§10.4). HTTP read timeout으로 건다.
+- 로그·`ai_call_log`·예외 메시지에 I0490 URL을 남길 때는 `{keyId}` 경로 조각을 `***`로 가린다(NFR-SEC-01, F06-06).
+
+**코드 경계 (CONVENTIONS §2.4·§2.5)**
+- `I0490Client`(인터페이스, 외부 경계) → `HttpI0490Client`(RestClient) / `FixtureI0490Client`(`fixtures/i0490/responses.json`을 읽음. 테스트용, 키 없는 로컬 시연용).
+- `I0490Client`는 `I0490Page(resultCode, message, totalCount, rows)`를 돌려준다. `row`가 없으면 빈 목록이다. 결과 코드 판단은 호출하는 Step에서 한다.
+- AI 기능: `NoticeSummarizer`, `CandidateMatcher` 각각 AI 구현 / 꺼짐 구현 / 테스트 가짜.
+
 ---
 
 ## 11. 아키텍처·인프라
@@ -964,3 +1002,4 @@ SELECT COUNT(*) FROM inventory_balance WHERE qty < 0;     -- 0
 | v0.5 | 2026-12-11 | ③ 후속: I0490 실제 키 확인 결과 반영(`total_count` 1 작음, 전체 약 400건, 정렬 없음, 증분에 오래된 공고 포함). AI-SUM 팀 결정 반영(`severityHint`는 AI 유지, 위해 유형에 `영업·신고 위반` 추가), 프롬프트 v1과 40건 평가 결과 추가, DEC-010 사용량 확정 |
 | v0.6 | 2026-12-14 | 팀원 표기를 A/B/C에서 이름으로 변경(윤수·예원·찬솔), DEC-017 확정, §14.2-4 갱신 |
 | v0.7 | 2026-12-14 | ⑤ 사전 결정: DB를 MySQL 8.4에서 PostgreSQL 18로 변경 제안(DEC-019). DEC-005·DEC-006, §10.3 Writer(`ON CONFLICT … RETURNING`), §11 기술 선택·구성도, 성능 측정 환경, 기준 시각의 DB 자료형 갱신. §8.3 DDL은 ④(예원)에서 변환 |
+| v0.8 | 2026-12-14 | §10.7 외부 연동 설정(I0490·LLM 설정 키, 재시도·타임아웃 정책, 코드 경계) 추가, §8.5 URL을 https로 변경. Spring AI 2.0.x(Boot 4.1 호환)와 2.0 설정 키(`chat.model`·`chat.temperature`) 반영 |
