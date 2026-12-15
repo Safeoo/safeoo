@@ -2,11 +2,13 @@
 
 import argparse
 import csv
+from contextlib import ExitStack, contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from io import StringIO
 import json
+import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -99,8 +101,33 @@ def apply_balances(balances, rows):
         balances[key] = updated
 
 
-def generate(inbox, offset, days):
+@contextmanager
+def lock_inbox(inbox):
     inbox.mkdir(parents=True, exist_ok=True)
+    # The OS releases the lock on process exit. Keep the lock file so every
+    # process opening this inbox acquires its lock on the same file.
+    with (inbox / ".safeoo.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise ValueError(f"Cannot acquire the simulator inbox lock: {inbox}") from error
+        yield
+
+
+def generate(inbox, offset, days):
+    with lock_inbox(inbox):
+        generate_ticks(inbox, offset, days)
+
+
+def generate_ticks(inbox, offset, days):
     state_file = inbox / STATE_NAME
     if state_file.exists():
         state = json.loads(state_file.read_text(encoding="utf-8"))
@@ -192,12 +219,20 @@ def generate_scenario(root, scenario, normal_inbox):
         "sequence-gap": (0, 2),
         "late-arrival": (0, 2, 1),
     }.get(scenario, (0,))
-    for phase, tick in enumerate(phases, 1):
-        inbox = destination / f"{phase:02d}" / "inbox"
-        for site, rows in scenario_batches(tick, scenario):
-            if scenario == "duplicate-file" and phase == 2 and site != "F01":
-                continue
-            publish_batch(inbox, tick, site, rows)
+    inboxes = [(destination / f"{phase:02d}" / "inbox").resolve()
+               for phase in range(1, len(phases) + 1)]
+    with ExitStack() as locks:
+        for inbox in inboxes:
+            if not inbox.is_relative_to(destination):
+                raise ValueError(f"Scenario inbox must stay under its output directory: {inbox}")
+            locks.enter_context(lock_inbox(inbox))
+            if (inbox / STATE_NAME).exists():
+                raise ValueError(f"Scenario inbox already contains normal simulator state: {inbox}")
+        for phase, (inbox, tick) in enumerate(zip(inboxes, phases), 1):
+            for site, rows in scenario_batches(tick, scenario):
+                if scenario == "duplicate-file" and phase == 2 and site != "F01":
+                    continue
+                publish_batch(inbox, tick, site, rows)
 
 
 def main():
