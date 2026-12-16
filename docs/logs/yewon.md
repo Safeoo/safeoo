@@ -58,3 +58,51 @@
 ### 다음
 
 - ② 교차 검수 후 화면별 데이터·필터를 ④ ERD 설계에 활용한다. LOT 번호의 유일 범위, 이동 건 식별 키, 회수 대상의 LOT·사업장·납품처 관계를 확인한다.
+
+## 2026-12-11 · ④ ERD·DB 스키마 설계
+
+### 구현
+
+- `PROJECT_SPEC.md` §8.3 DDL, §8.4 ERD, §12.2 정합성 검증 SQL에 이동·LOT 키와 FK 정책을 반영했다. [초안 PR #5](https://github.com/Safeoo/safeoo/pull/5)
+
+### 결정과 이유
+
+- CSV 계약의 이동 한 건이 LOT 하나를 가리키므로 `transfer`는 `PRIMARY KEY (shipment_no)`를 유지한다. OUT·IN의 LOT과 출발·도착 사업장을 검증한다.
+- 같은 LOT은 사업장 이동 후에도 같은 대상을 가리킨다. LOT은 `UNIQUE (item_id, lot_no)`, 사업장별 잔량은 `(site_id, lot_id)`로 식별한다.
+- DEC-013에 따라 대량 적재 관계는 논리 참조로 두고 적재 검증과 검증 SQL을 적용한다. 거래 합계와 잔량은 양방향으로 비교한다.
+- 회수 건·후보·사용자 등 부모가 명확한 직접 참조에는 물리 FK와 `ON DELETE RESTRICT`를 적용한다. 사용자는 비활성화해 검토·등록 이력을 보존한다. 다형 대상, 보고서의 배치 실행, AI 로그 대상은 논리 참조로 관리한다.
+
+### 검증
+
+- `git show --check --oneline e573c97`을 통과했다. 원격 작업 브랜치에 푸시한 명세 커밋 `e573c97`이 PR #5의 head임을 확인했다.
+- `python docs/samples/check_samples.py`에서 정상 CSV 두 개와 오류 fixture 한 개가 예상 결과와 일치했다. 정상 샘플의 이동은 출고·입고 각각 300 EA였다.
+
+### 미해결
+
+- Docker의 Linux 엔진에 연결되지 않아 MySQL 8.4에서 DDL 적용과 검증 SQL 실행이 남아 있다. 정상·오류·재처리 데이터를 대상으로 쿼리 실행과 예상 위반 검출을 확인한다.
+- A·C 교차 검수가 남아 있다.
+
+### 다음
+
+- 검수 결과와 MySQL 실행 결과를 반영한 뒤 ⑥ 공통 DB 구축(Flyway)으로 넘긴다.
+
+## 2026-12-15 · ④ ERD·DB 스키마 설계 — PostgreSQL 전환
+
+### 구현
+
+- `PROJECT_SPEC.md` §8.3 DDL과 §12.2 정합성 검증 SQL을 PostgreSQL 18 문법으로 전환했다. 명세 커밋은 `fc5d37f`다. [초안 PR #5](https://github.com/Safeoo/safeoo/pull/5)
+
+### 결정과 이유
+
+- 자동 생성 ID는 `IDENTITY`, JSON 컬럼은 `JSONB`, 품목명 검색 인덱스는 `pg_trgm` 기반 GIN 인덱스로 정의했다. `shipment_no` PK, `(item_id, lot_no)` 유일 키와 회수·후보의 `ON DELETE RESTRICT` 정책을 유지했다.
+
+### 검증
+
+- 격리된 PostgreSQL 18.7 컨테이너에서 DDL을 적용해 테이블 22개와 `ON DELETE RESTRICT` FK 13개를 확인했다.
+- 빈 스키마와 정상 이동 데이터에서 §12.2 검증 쿼리 9개가 각각 위반 0건을 반환했다. 잔량과 이동 입고량을 각각 1씩 틀리게 변경하자 두 오류를 모두 검출했다.
+- `git show --check --oneline fc5d37f`를 통과했다.
+- 최신 `dev`(`acfed39`)를 반영한 병합 커밋 `078c73f`에서 PostgreSQL 18.7로 재검증했다. §8.3 DDL을 적용해 테이블 22개와 `ON DELETE RESTRICT` FK 13개를 확인했다. 빈 스키마와 정상 이동 데이터에서 §12.2 쿼리 9개가 각각 위반 0건을 반환했고, 잔량과 이동 입고량을 각각 1씩 변경한 오류 데이터에서는 두 위반을 모두 검출했다.
+
+### 미해결
+- 재처리 시 중복 반영 여부와 잔량·이동 외 관계별 오류 검출을 추가로 검증한다.
+- 윤수·찬솔의 교차 검수가 남아 있다.
