@@ -142,3 +142,39 @@
 
 ### 다음
 - 12-16: F06-01 공고 AI 요약 Step (Spring AI 2.0.x)
+
+## 2026-12-16 · F06-01 공고 AI 요약 (DB 없는 부분)
+
+### 구현
+- Spring AI 2.0.3(`spring-ai-bom`, `spring-ai-starter-model-openai`), `application.yml`에 `spring.ai.openai.*`·`safeoo.ai.enabled`
+- `ai`: `NoticeSummarizer` → `SpringAiNoticeSummarizer` / `DisabledNoticeSummarizer`, `SummaryResult`, `AiSummaryMapper`
+- `domain.notice.NoticeSummary`(위해 유형·심각도 enum)
+- 프롬프트 `ai-sum_v1.st`와 스키마를 `backend/src/main/resources/prompts/`로 옮김
+- 명세 §10.4 프롬프트 위치, §10.7 LLM 설정 확정 (v0.9)
+
+### 결정과 이유
+- **응답은 strict json_schema로 받고 서버에서도 다시 검증**: 스키마 파일 하나를 요청과 검증에 같이 쓴다. 모르는 필드, 목록에 없는 위해 유형·심각도, 빈 요약, 300자 넘는 요약은 거부한다.
+- **실패는 예외가 아니라 `FAILED` 결과**: 공고 하나의 실패가 Step을 멈추지 않게. 호출 예외는 예외 종류만 남긴다(메시지에 키·헤더가 섞일 수 있어서). 응답 원문은 `ai_call_log`용으로 남긴다.
+- **입력 형식은 ③ v1 평가와 같게**: 원문 필드명 7개 JSON, 빈 값은 `""`. 평가 결과(40/40)를 그대로 기준으로 삼기 위해서다.
+- **사용자 메시지를 템플릿으로 렌더링하지 않는다**: 공고 JSON의 `{}`가 템플릿 문법으로 해석되지 않게 `SystemMessage`·`UserMessage`를 직접 넘긴다.
+
+### 실호출로 확인한 것 (GMS, gpt-4.1-mini, 공고 2건, 임시 테스트로 1회만 실행하고 커밋하지 않음)
+- **`base-url`에 `/v1`을 넣어야 한다.** `.../api.openai.com/v1` 성공(2건 모두 스키마 통과), `/v1` 없이는 404. 2.0이 공식 `openai-java` SDK를 써서 1.x와 반대다. §10.7에 적어 두었던 "`/v1` 없이"를 고쳤다.
+- **재시도는 `spring.ai.openai.max-retries`(기본 3)로 끈다.** `spring.ai.retry.*`는 2.0 OpenAI 스타터에 재시도 모듈이 없어 적용되지 않는다(자동 설정이 `TransientAiException` 클래스를 찾지 못함).
+- 타임아웃은 `spring.ai.openai.timeout`.
+- 첫 호출 11s, 두 번째 1.9s. 첫 호출은 SDK 초기화가 포함된 것으로 보인다. ⑪에서 30s 타임아웃 근처인지 다시 본다.
+- 키 설정이 아예 없으면 OpenAI 자동 설정이 시작 때 실패한다. yml 기본값 `""`이면 뜬다. `safeoo.ai.enabled=false`여도 자동 설정은 돈다.
+
+### 검증
+- `./gradlew test --tests 'com.safeoo.ai.*' --tests 'com.safeoo.service.*' --tests 'com.safeoo.config.*'`: 67개 통과
+  - LLM은 고정 응답 `ChatModel`로 대신했다. 요청 메시지 2개(시스템 v1, 공고 JSON), strict json_schema 옵션, 실패 처리 확인
+  - 빈 Spring 컨텍스트에서 설정별 구현 선택과 키 없이 기동을 확인했다(Boot 자동 설정의 `JsonMapper` 사용)
+- 고정 응답 `ChatModel`은 `getOptions()`가 OpenAI 옵션이어야 요청 옵션이 합쳐진다. `ChatClient`가 모델 옵션에 요청 옵션을 합치는 방식이라서다.
+
+### 미해결
+- 요약 결과·`ai_status`·`ai_retry` 저장, `ai_call_log`, aiSummaryStep(Chunk 10, fault-tolerant) 연결은 ⑥ 후.
+- `AI_FAILED`가 3회면 `MANUAL_REQUIRED`가 되는 규칙은 상태 컬럼(`ai_status`, `match_status`) 확정 후 Step에서 구현한다.
+- 팀원 `.env`에 `LLM_BASE_URL`을 `/v1` 없이 넣어 두었다면 고쳐야 한다.
+
+### 다음
+- 12-17: ⑪ 3-3 장애 복구
