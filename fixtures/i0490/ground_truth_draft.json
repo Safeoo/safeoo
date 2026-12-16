@@ -4,7 +4,17 @@
     "path": "fixtures/i0490/responses.json",
     "dev_commit": "55d5f84",
     "deduplicate_by": "RTRVLDSUSE_SEQ",
-    "response_rows": 15
+    "response_rows": 15,
+    "additional_source": {
+      "service": "식품안전나라 I0490",
+      "request_range": [
+        1,
+        40
+      ],
+      "response_rows": 40,
+      "new_unique_candidates": 33,
+      "selected_notices": 23
+    }
   },
   "demo_notice": "공고는 실제 I0490 공개 데이터다. 연결되는 품목·LOT·거래는 모두 가상 데이터(시연용)이며 공고에 기재된 업체의 실제 거래와 무관하다. DEMO-*는 임시 정답 코드다. 평가용 마스터에 연결할 때 P#### 또는 M#### 코드로 매핑한다. demo_transaction은 생성할 이력의 설명이다.",
   "label_criteria": {
@@ -14,19 +24,14 @@
   },
   "coverage": {
     "target_unique_notices": 30,
-    "current_unique_notices": 7,
-    "additional_unique_notices": 23,
-    "proposed_additional_by_label": {
-      "정확 일치": 8,
-      "유사 표기": 8,
-      "일치 없음": 7
+    "current_unique_notices": 30,
+    "additional_unique_notices": 0,
+    "by_label": {
+      "정확 일치": 10,
+      "유사 표기": 10,
+      "일치 없음": 10
     },
-    "additional_input": [
-      "기존 공고 ID와 중복되지 않는 신규 공고 23건의 RTRVLDSUSE_SEQ와 품목명",
-      "정확 일치 사례용 바코드 또는 품목제조보고번호. 바코드와 보고번호 두 경로를 포함",
-      "유사 표기 사례용 품목명 변형과 가상 매입 근거, 일치 없음 사례용 가상 비교 품목",
-      "임시 정답 코드에 대응하는 평가용 마스터 품목 코드와 가상 LOT·거래 데이터"
-    ]
+    "remaining": "DEMO-*를 평가용 마스터 코드에 매핑하고 가상 LOT·거래를 생성해 매칭을 검증한다."
   },
   "labels": [
     {
@@ -76,6 +81,285 @@
       "label": "일치 없음",
       "expected_item_code": null,
       "criterion": "일치하는 식별자와 정답 품목 없음. 성분이 다른 건강기능식품은 비교 품목으로만 사용할 수 있음",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000238222",
+      "notice_product_name": "천미 조선된장",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P003",
+      "criterion": "바코드",
+      "notice_identifier": "8803886720256",
+      "demo_master": {
+        "product_name": "천미 조선된장",
+        "barcode": "8803886720256",
+        "report_no": null
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000238158",
+      "notice_product_name": "오직자연만담은 한우미역국",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P004",
+      "criterion": "바코드",
+      "notice_identifier": "8809060041440",
+      "demo_master": {
+        "product_name": "오직자연만담은 한우미역국",
+        "barcode": "8809060041440",
+        "report_no": null
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000238079",
+      "notice_product_name": "복숭아아이스티",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P005",
+      "criterion": "바코드",
+      "notice_identifier": "8801052018362",
+      "demo_master": {
+        "product_name": "복숭아아이스티",
+        "barcode": "8801052018362",
+        "report_no": null
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000238058",
+      "notice_product_name": "비오클",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P006",
+      "criterion": "바코드",
+      "notice_identifier": "8809666182479",
+      "demo_master": {
+        "product_name": "비오클",
+        "barcode": "8809666182479",
+        "report_no": null
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000238166",
+      "notice_product_name": "오직자연만담은유정란계란북엇국",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P007",
+      "criterion": "품목제조보고번호",
+      "notice_identifier": "20110358180114",
+      "demo_master": {
+        "product_name": "오직자연만담은유정란계란북엇국",
+        "barcode": null,
+        "report_no": "20110358180114"
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000238161",
+      "notice_product_name": "오직자연만담은 시래기된장국",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P008",
+      "criterion": "품목제조보고번호",
+      "notice_identifier": "20110358180113",
+      "demo_master": {
+        "product_name": "오직자연만담은 시래기된장국",
+        "barcode": null,
+        "report_no": "20110358180113"
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000237823",
+      "notice_product_name": "산초향미유",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P009",
+      "criterion": "품목제조보고번호",
+      "notice_identifier": "20080342275430",
+      "demo_master": {
+        "product_name": "산초향미유",
+        "barcode": null,
+        "report_no": "20080342275430"
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000237519",
+      "notice_product_name": "남도메주",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P010",
+      "criterion": "품목제조보고번호",
+      "notice_identifier": "2012052004612",
+      "demo_master": {
+        "product_name": "남도메주",
+        "barcode": null,
+        "report_no": "2012052004612"
+      },
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000237961",
+      "notice_product_name": "째타이(che thai sau rieng)",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M003",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "체타이 두리안 디저트",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '째타이(che thai sau rieng)'를 '체타이 두리안 디저트' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000237997",
+      "notice_product_name": "더 빼네 샤인머스캣맛",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M004",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "더빼네 샤인 머스캣 풍미",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '더 빼네 샤인머스캣맛'를 '더빼네 샤인 머스캣 풍미' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000237677",
+      "notice_product_name": "청자골싱싱두부",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M005",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "청자골 싱싱 두부",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '청자골싱싱두부'를 '청자골 싱싱 두부' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000237614",
+      "notice_product_name": "밀양아리랑막걸리",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M006",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "밀양 아리랑 탁주",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '밀양아리랑막걸리'를 '밀양 아리랑 탁주' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000237316",
+      "notice_product_name": "코코아파우더",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M007",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "코코아 분말",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '코코아파우더'를 '코코아 분말' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000237147",
+      "notice_product_name": "찬이네 도라지배즙",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M008",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "찬이네 배·도라지 주스",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '찬이네 도라지배즙'를 '찬이네 배·도라지 주스' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000236955",
+      "notice_product_name": "선별 데침고사리",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M009",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "데친 고사리 선별품",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '선별 데침고사리'를 '데친 고사리 선별품' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000236675",
+      "notice_product_name": "황새치 복육",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M010",
+      "criterion": "식별자 일치 없이 가상 품목명 변형과 매입 근거로 연결",
+      "demo_master": {
+        "product_name": "황새치 뱃살",
+        "barcode": null,
+        "report_no": null
+      },
+      "demo_transaction": "가상 매입 명세의 '황새치 복육'를 '황새치 뱃살' 품목의 원재료 LOT 입고에 연결"
+    },
+    {
+      "notice_id": "3000237967",
+      "notice_product_name": "wine disk",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "평가용 가상 마스터에 정답 품목 없음",
+      "demo_comparison_item": "포도 주스",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000237683",
+      "notice_product_name": "두리안",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "평가용 가상 마스터에 정답 품목 없음",
+      "demo_comparison_item": "냉동 망고",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000237501",
+      "notice_product_name": "신선 무",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "평가용 가상 마스터에 정답 품목 없음",
+      "demo_comparison_item": "신선 당근",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000237440",
+      "notice_product_name": "손수달임 천기담",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "평가용 가상 마스터에 정답 품목 없음",
+      "demo_comparison_item": "보리차",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000237319",
+      "notice_product_name": "냉동상어(청상아리)",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "평가용 가상 마스터에 정답 품목 없음",
+      "demo_comparison_item": "냉동 대구",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000236316",
+      "notice_product_name": "국산 무독성 식품용 투명 PVC 내압 편사호스 물호스 16mm/1M",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "평가용 가상 마스터에 정답 품목 없음",
+      "demo_comparison_item": "실리콘 주걱",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000236609",
+      "notice_product_name": "리얼망고바",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "평가용 가상 마스터에 정답 품목 없음",
+      "demo_comparison_item": "복숭아 아이스바",
       "demo_transaction": null
     }
   ]
