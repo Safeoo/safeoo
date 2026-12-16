@@ -181,7 +181,7 @@
 ### 결정과 이유
 - **Spring Boot 4.1.3**: 명세에는 3.x였지만 Initializr가 4.0 이상만 제공한다. 4.2.0은 MyBatis 스타터(4.1.0)의 지원 범위(4.2.0 미만) 밖이라 4.1의 최신 안정판을 골랐다. Spring Batch도 6이 된다.
 - **Batch 스타터는 `spring-boot-starter-batch-jdbc`**: Boot 4부터 기본 Batch 스타터는 DB 없이 메모리에 실행 정보를 둔다. 재시작(⑪)과 실행 이력 화면(F07-02)에는 DB에 저장하는 JDBC 방식이 필요하다.
-- **Batch 메타 테이블은 Spring 스크립트로 생성(`initialize-schema: always`)**: Flyway 파일로 만들면 B의 마이그레이션 번호와 섞인다. 이미 있으면 건너뛴다(테스트 2회 연속 실행으로 확인).
+- **Batch 메타 테이블은 Spring 스크립트로 생성(`initialize-schema: always`)**: Flyway 파일로 만들면 예원의 마이그레이션 번호와 섞인다. 이미 있으면 건너뛴다(테스트 2회 연속 실행으로 확인).
 - **앱 시작 때 Job 자동 실행 끔(`spring.batch.job.enabled: false`)**: 실행은 스케줄러와 수동 실행 API가 맡는다.
 - **설정값은 루트 `.env` 하나**: `docker compose`와 앱이 같은 파일을 읽는다(`spring.config.import`). 값이 한 곳에만 있어 어긋나지 않는다.
 - **앱 계정 = DB 소유자(슈퍼유저 아님)**: Flyway의 테이블 생성과 `pg_trgm` 설치(신뢰 확장이라 소유자면 가능)는 되고, 다른 DB·서버 설정 권한은 없다.

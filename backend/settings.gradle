@@ -1,1 +1,6 @@
+plugins {
+	// JDK 17이 없으면 Gradle이 toolchain을 자동으로 내려받는다(build.gradle의 languageVersion 17)
+	id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 rootProject.name = 'safeoo'
