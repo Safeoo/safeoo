@@ -106,3 +106,27 @@
 ### 미해결
 - 재처리 시 중복 반영 여부와 잔량·이동 외 관계별 오류 검출을 추가로 검증한다.
 - 윤수·찬솔의 교차 검수가 남아 있다.
+
+## 2026-12-16 · ⑥ 공통 DB 구축(Flyway)
+
+### 구현
+
+- ④에서 확정한 `PROJECT_SPEC.md` §8.3 PostgreSQL DDL을 `backend/src/main/resources/db/migration/V1__create_application_schema.sql`로 옮겼다.
+
+### 결정과 이유
+
+- `pg_trgm` 확장과 애플리케이션 스키마는 Flyway V1에서 적용한다. Spring Batch 메타 테이블은 Spring의 초기화 설정으로 관리한다.
+
+### 검증
+
+- `gradlew.bat bootJar --no-daemon`을 통과했다. 생성한 JAR로 격리된 PostgreSQL 18.7의 빈 DB에 앱을 처음 실행하고 재시작했다. 두 번 모두 앱·DB 헬스가 `UP`이었고, 애플리케이션 테이블 22개, `ON DELETE RESTRICT` FK 13개, Flyway V1 성공 이력 1건을 확인했다.
+- ⑤의 초기 상태를 재현한 별도 DB에는 Spring Batch 메타 테이블 6개와 Flyway 이력을 먼저 만들고 JobInstance 1건을 넣었다. V1 적용과 앱 재시작 후에도 같은 스키마·헬스 결과를 확인했고 기존 JobInstance가 유지됐다.
+- D 드라이브 작업 브랜치의 SQL이 실행 검증에 사용한 원본과 SHA-256 기준으로 일치함을 확인했다.
+
+### 미해결
+
+- Docker의 `desktop-linux`와 `default` 컨텍스트에서 ⑤의 실제 PostgreSQL 볼륨을 찾지 못했다. 실제 볼륨을 확보하면 V1 적용과 재시작 시 기존 데이터 보존을 확인한다.
+
+### 다음
+
+- 마이그레이션과 로그 검토 후 `dev` 대상 PR을 열고 윤수·찬솔에게 검수를 요청한다. ⑥이 반영되면 ⑦ 샘플 데이터와 ⑨ 기본 Batch 적재 작업에 넘긴다.
