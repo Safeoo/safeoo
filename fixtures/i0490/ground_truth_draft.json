@@ -1,0 +1,82 @@
+{
+  "status": "검토용 초안",
+  "source": {
+    "path": "fixtures/i0490/responses.json",
+    "dev_commit": "55d5f84",
+    "deduplicate_by": "RTRVLDSUSE_SEQ",
+    "response_rows": 15
+  },
+  "demo_notice": "공고는 실제 I0490 공개 데이터다. 연결되는 품목·LOT·거래는 모두 가상 데이터(시연용)이며 공고에 기재된 업체의 실제 거래와 무관하다. DEMO-*는 임시 정답 코드다. 평가용 마스터에 연결할 때 P#### 또는 M#### 코드로 매핑한다. demo_transaction은 생성할 이력의 설명이다.",
+  "label_criteria": {
+    "정확 일치": "가상 마스터에서 공고 바코드를 우선 정확 일치시킨다. 바코드 일치가 없으면 품목제조보고번호를 비교한다.",
+    "유사 표기": "일치하는 식별자 없이 품목명 변형과 가상 매입 근거로 정답 품목을 식별한다.",
+    "일치 없음": "정답 품목이 없으며 expected_item_code는 null이다. 비교 품목을 넣는 경우에도 정답으로 분류하지 않는다."
+  },
+  "coverage": {
+    "target_unique_notices": 30,
+    "current_unique_notices": 7,
+    "additional_unique_notices": 23,
+    "proposed_additional_by_label": {
+      "정확 일치": 8,
+      "유사 표기": 8,
+      "일치 없음": 7
+    },
+    "additional_input": [
+      "기존 공고 ID와 중복되지 않는 신규 공고 23건의 RTRVLDSUSE_SEQ와 품목명",
+      "정확 일치 사례용 바코드 또는 품목제조보고번호. 바코드와 보고번호 두 경로를 포함",
+      "유사 표기 사례용 품목명 변형과 가상 매입 근거, 일치 없음 사례용 가상 비교 품목",
+      "임시 정답 코드에 대응하는 평가용 마스터 품목 코드와 가상 LOT·거래 데이터"
+    ]
+  },
+  "labels": [
+    {
+      "notice_id": "3000238495",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P001",
+      "criterion": "바코드",
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000237958",
+      "label": "정확 일치",
+      "expected_item_code": "DEMO-P002",
+      "criterion": "품목제조보고번호",
+      "demo_transaction": "가상 완제품 LOT의 납품 이력"
+    },
+    {
+      "notice_id": "3000238597",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M001",
+      "criterion": "식별자 일치 없이 ‘돼지갈비 양념육’으로 표기",
+      "demo_transaction": "가상 원재료 입고·매입 이력"
+    },
+    {
+      "notice_id": "3000238270",
+      "label": "유사 표기",
+      "expected_item_code": "DEMO-M002",
+      "criterion": "식별자 일치 없이 ‘브로콜리 혼합 냉동’으로 표기",
+      "demo_transaction": "가상 원재료 입고·매입 이력"
+    },
+    {
+      "notice_id": "3000238380",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "일치하는 식별자와 정답 품목 없음. 김치볶음밥은 비교 품목으로만 사용할 수 있음",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000238196",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "일치하는 식별자와 정답 품목 없음. 원료가 다른 발효 제품은 비교 품목으로만 사용할 수 있음",
+      "demo_transaction": null
+    },
+    {
+      "notice_id": "3000237790",
+      "label": "일치 없음",
+      "expected_item_code": null,
+      "criterion": "일치하는 식별자와 정답 품목 없음. 성분이 다른 건강기능식품은 비교 품목으로만 사용할 수 있음",
+      "demo_transaction": null
+    }
+  ]
+}
