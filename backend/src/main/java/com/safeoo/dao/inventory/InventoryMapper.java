@@ -53,6 +53,39 @@ public interface InventoryMapper {
     @Select("<script> SELECT MAX(b.updated_at) " + FROM_BALANCES + "</where></script>")
     LocalDateTime findDataAsOf(@Param("filter") Filter filter);
 
+    String TRANSFER_SCOPE = """
+            FROM transfer t
+            LEFT JOIN site origin ON origin.site_id = t.from_site_id
+            LEFT JOIN site destination ON destination.site_id = t.to_site_id
+            LEFT JOIN lot l ON l.lot_id = t.lot_id
+            WHERE t.status IN
+              <foreach item="status" collection="statuses" open="(" separator="," close=")">
+                #{status}
+              </foreach>
+              <if test="siteCode != null">
+                AND (origin.site_code = #{siteCode} OR destination.site_code = #{siteCode})
+              </if>
+            """;
+
+    @Select("<script>" + """
+            SELECT t.shipment_no, origin.site_code AS from_site_code, destination.site_code AS to_site_code,
+                   t.lot_id, l.lot_no, t.qty_out, t.qty_in, t.out_at, t.in_at, t.status
+            """ + TRANSFER_SCOPE + """
+            ORDER BY t.out_at DESC NULLS LAST, t.shipment_no ASC
+            LIMIT #{limit} OFFSET #{offset}
+            </script>
+            """)
+    List<TransferRow> findTransfers(@Param("siteCode") String siteCode, @Param("statuses") List<String> statuses,
+                                    @Param("limit") int limit, @Param("offset") long offset);
+
+    @Select("<script> SELECT COUNT(*) AS total, MAX(GREATEST(t.out_at, t.in_at)) AS data_as_of "
+            + TRANSFER_SCOPE + "</script>")
+    TransferMetadata transferMetadata(@Param("siteCode") String siteCode, @Param("statuses") List<String> statuses);
+
+    record TransferRow(String shipmentNo, String fromSiteCode, String toSiteCode, Long lotId, String lotNo,
+                       BigDecimal qtyOut, BigDecimal qtyIn, LocalDateTime outAt, LocalDateTime inAt, String status) {}
+    record TransferMetadata(long total, LocalDateTime dataAsOf) {}
+
     record Filter(String siteCode, String itemCode, String lotNo, boolean includeZero) {}
     record LotBalance(String siteCode, String itemCode, String itemName, long lotId, String lotNo,
                       BigDecimal qty, String unit, LocalDate mfgDate, LocalDate expiryDate) {}
