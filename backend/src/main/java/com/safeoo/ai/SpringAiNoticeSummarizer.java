@@ -54,23 +54,25 @@ class SpringAiNoticeSummarizer implements NoticeSummarizer {
     public SummaryResult summarize(RecallNotice notice) {
         long started = System.nanoTime();
         String raw = null;
+        String request = null;
         try {
+            request = userMessage(notice);
             ChatResponse response = chatClient.prompt()
-                    .messages(new SystemMessage(systemPrompt), new UserMessage(userMessage(notice)))
+                    .messages(new SystemMessage(systemPrompt), new UserMessage(request))
                     .options(OpenAiChatOptions.builder().responseFormat(responseFormat))
                     .call()
                     .chatResponse();
             raw = response == null || response.getResult() == null ? null : response.getResult().getOutput().getText();
             if (raw == null || raw.isBlank()) {
-                return SummaryResult.failed("AI 응답이 비어 있습니다", raw, PROMPT_VERSION, elapsedMs(started));
+                return SummaryResult.failed("AI 응답이 비어 있습니다", request, raw, PROMPT_VERSION, elapsedMs(started));
             }
             NoticeSummary summary = mapper.toSummary(raw);
-            return SummaryResult.success(summary, raw, PROMPT_VERSION, elapsedMs(started));
+            return SummaryResult.success(summary, request, raw, PROMPT_VERSION, elapsedMs(started));
         } catch (AiResponseException e) {
-            return SummaryResult.failed(e.getMessage(), raw, PROMPT_VERSION, elapsedMs(started));
+            return SummaryResult.failed(e.getMessage(), request, raw, PROMPT_VERSION, elapsedMs(started));
         } catch (RuntimeException e) {
             // 타임아웃·연결 실패·HTTP 오류. 메시지에 키가 들어가지 않게 예외 종류만 남긴다(F06-06)
-            return SummaryResult.failed("AI 호출 실패: " + e.getClass().getSimpleName(), raw, PROMPT_VERSION, elapsedMs(started));
+            return SummaryResult.failed("AI 호출 실패: " + e.getClass().getSimpleName(), request, raw, PROMPT_VERSION, elapsedMs(started));
         }
     }
 
