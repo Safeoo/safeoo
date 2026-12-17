@@ -796,6 +796,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
   - v0 → v1 변경: 요약에서 날짜 제외. v0에서는 소비기한을 "~까지 회수된다"로 잘못 서술한 사례가 1건 있었다. 위해 유형에 `영업·신고 위반`을 추가하고 유형별 정의를 넣었다. 등급이 없거나 `자율회수`일 때 규칙을 정했다.
   - v1 평가(gpt-4.1-mini, 실제 공고 40건): 25건은 최신 공고, 8건은 영업·신고 위반 공고, 7건은 등급이 비었거나 `자율회수`인 공고다. 결과는 스키마 통과 40/40, 호출 실패 0, 요약 내 날짜 0건, 등급-심각도 불일치 0건, 지연 평균 2.61s·p95 3.72s·최대 4.55s. 결과 파일은 `docs/ai/eval/2026-12-11_ai-sum_v1_eval40.json`.
   - 남은 개선점: 문장 끝이 "~된다"와 "~됩니다"로 섞인다.
+- 저장(`recall_notice.ai_summary`, jsonb): 서버 검증을 통과한 AI-SUM 응답을 위 출력 JSON 구조 그대로 저장한다(라벨은 한글 값, `keyIdentifiers` 중첩 유지). 코드의 `NoticeSummary`는 이 JSON을 읽어 쓰는 형태이고 저장 구조가 아니다. 어떤 프롬프트 버전으로 만든 요약인지는 같은 공고의 `ai_call_log.prompt_version`으로 확인한다. `keyIdentifiers.productName`·`manufacturer`는 빈 문자열은 허용하고 누락·null은 거부한다.
 - `keyIdentifiers.mfgDate`·`expiry`는 원문 문자열이며 날짜가 아니다. LOT 선택(F05-05)에는 AI 값이 아니라 §8.5 변환 클래스의 파싱 결과를 쓴다.
 
 ### 10.5 PDF 계약
@@ -1217,4 +1218,5 @@ WHERE NOT EXISTS (
 | v0.7 | 2026-12-14 | ⑤ 사전 결정: DB를 MySQL 8.4에서 PostgreSQL 18로 변경 제안(DEC-019). DEC-005·DEC-006, §10.3 Writer(`ON CONFLICT … RETURNING`), §11 기술 선택·구성도, 성능 측정 환경, 기준 시각의 DB 자료형 갱신. §8.3 DDL은 ④(예원)에서 변환 |
 | v0.8 | 2026-12-14 | §10.7 외부 연동 설정(I0490·LLM 설정 키, 재시도·타임아웃 정책, 코드 경계) 추가, §8.5 URL을 https로 변경. Spring AI 2.0.x(Boot 4.1 호환)와 2.0 설정 키(`chat.model`·`chat.temperature`) 반영 |
 | v0.9 | 2026-12-16 | F06-01: §10.7 LLM 설정을 실호출로 확정(Spring AI 2.0.3, `base-url`에 `/v1` 포함, 재시도는 `spring.ai.openai.max-retries=0`, 타임아웃 `spring.ai.openai.timeout`), §10.4 프롬프트 위치를 `backend/src/main/resources/prompts/`로 변경 |
+| v0.9.1 | 2026-12-17 | #15 리뷰 반영: §10.4 `ai_summary` 저장 구조(AI-SUM 응답 그대로)와 `keyIdentifiers` 필수 값 검증 명시 |
 | v0.10 | 2026-12-17 | F05-01·F06-01 DB 연결: §10.3 `recallNoticeJob` Step 구성을 구현대로 갱신(수집·반영 한 Tasklet, Step 대상은 DB 상태), §7.4 `ai_status` 전이 추가 |

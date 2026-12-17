@@ -38,6 +38,10 @@ final class AiSummaryMapper {
         if (r == null || isBlank(r.summary()) || r.keyIdentifiers() == null) {
             throw new AiResponseException("AI 응답에 필수 값이 없습니다");
         }
+        // 스키마에서 제품명·업체명은 null을 허용하지 않는 필수 문자열이다. 빈 문자열은 원문이 비어 있는 경우라 허용한다
+        if (r.keyIdentifiers().productName() == null || r.keyIdentifiers().manufacturer() == null) {
+            throw new AiResponseException("AI 응답에 제품명·업체명이 없습니다");
+        }
         if (r.summary().length() > MAX_SUMMARY_LENGTH) {
             throw new AiResponseException("요약이 너무 깁니다: " + r.summary().length() + "자");
         }
