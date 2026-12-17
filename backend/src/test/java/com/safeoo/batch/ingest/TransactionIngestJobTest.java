@@ -1,0 +1,331 @@
+package com.safeoo.batch.ingest;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import javax.sql.DataSource;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.util.FileSystemUtils;
+
+import com.safeoo.service.ingest.IngestService;
+import com.safeoo.service.ingest.IngestService.RunResult;
+import com.safeoo.support.IngestInvariants;
+import com.safeoo.support.IngestTestDb;
+
+/**
+ * 거래 파일 적재 통합 테스트 (F02-01~05, 실제 PostgreSQL). 입력은 docs/samples CSV를 그대로 쓴다.
+ * chunk 크기를 3으로 줄여 파일 하나가 여러 chunk로 나뉘고, 한 chunk에 같은 LOT 거래가 여럿 들어가게 한다.
+ * 기대 잔량은 명세 계약과 docs/samples/README.md에서 손으로 계산한 값이다.
+ */
+@SpringBootTest(properties = "safeoo.ingest.chunk-size=3")
+class TransactionIngestJobTest {
+
+    private static final Path SAMPLES = Path.of("../docs/samples");
+    private static final Path DATA_DIR = createDataDir();
+    private static final String F01 = "F01_20261214090000_000001";
+    private static final String D01 = "D01_20261214100000_000001";
+    private static final String F02_INVALID = "F02_20261214110000_000001";
+
+    @DynamicPropertySource
+    static void dataDir(DynamicPropertyRegistry registry) {
+        registry.add("safeoo.ingest.data-dir", DATA_DIR::toString);
+    }
+
+    @Autowired
+    IngestService ingestService;
+    @Autowired
+    JdbcTemplate jdbc;
+    @Autowired
+    DataSource dataSource;
+
+    IngestInvariants invariants;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        IngestTestDb.resetWithTestMaster(jdbc, dataSource);
+        FileSystemUtils.deleteRecursively(DATA_DIR);
+        Files.createDirectories(DATA_DIR);
+        invariants = new IngestInvariants(jdbc);
+    }
+
+    @Nested
+    class 정상_적재 {
+
+        @Test
+        @DisplayName("정상 샘플 두 파일이 원장과 재고에 반영되고 잔량이 손으로 계산한 값과 같다")
+        void runOnce_validSamples_balancesMatchSpec() throws Exception {
+            // given
+            givenSample("inbox", "F01", F01);
+            givenSample("inbox", "D01", D01);
+            // when
+            RunResult result = ingestService.runOnce();
+            // then
+            assertThat(result.scanStatus()).isEqualTo(BatchStatus.COMPLETED);
+            assertThat(result.files()).extracting(IngestService.FileRun::status)
+                    .containsExactly(BatchStatus.COMPLETED, BatchStatus.COMPLETED);
+            assertThat(balance("F01", "M0412-20261120-01")).isEqualByComparingTo("750");
+            assertThat(balance("F01", "M0101-20261201-01")).isEqualByComparingTo("397.5");
+            assertThat(balance("F01", "P0123-20261214-01")).isEqualByComparingTo("150");
+            assertThat(balance("D01", "P0123-20261214-01")).isEqualByComparingTo("105");
+            assertThat(fileRow(F01)).containsEntry("status", "COMPLETED")
+                    .containsEntry("total_rows", 8).containsEntry("ok_rows", 8)
+                    .containsEntry("dup_rows", 0).containsEntry("error_rows", 0);
+            assertThat(fileRow(D01)).containsEntry("status", "COMPLETED").containsEntry("ok_rows", 4);
+            invariants.assertAll();
+        }
+
+        @Test
+        @DisplayName("처리한 파일은 archive/{처리일}/로 옮기고 inbox에 남기지 않는다")
+        void runOnce_completed_movesToArchive() throws Exception {
+            // given
+            givenSample("inbox", "F01", F01);
+            // when
+            ingestService.runOnce();
+            // then
+            Path archive = DATA_DIR.resolve("archive").resolve(today());
+            assertThat(archive.resolve(F01 + ".csv")).exists();
+            assertThat(archive.resolve(F01 + ".done")).exists();
+            assertThat(DATA_DIR.resolve("inbox/F01/" + F01 + ".csv")).doesNotExist();
+        }
+
+        @Test
+        @DisplayName("LOT는 입고·생산 거래의 사업장과 날짜로 한 번만 만들어진다")
+        void runOnce_validSamples_lotsCreatedOnce() throws Exception {
+            // given
+            givenSample("inbox", "F01", F01);
+            givenSample("inbox", "D01", D01);
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(jdbc.queryForList("SELECT lot_no FROM lot ORDER BY lot_no", String.class))
+                    .containsExactly("M0101-20261201-01", "M0412-20261120-01", "P0123-20261214-01");
+            assertThat(jdbc.queryForMap("""
+                    SELECT s.site_code, l.mfg_date, l.expiry_date FROM lot l JOIN site s ON s.site_id = l.origin_site_id
+                    WHERE l.lot_no = 'P0123-20261214-01'"""))
+                    .containsEntry("site_code", "F01")
+                    .containsEntry("mfg_date", java.sql.Date.valueOf("2026-12-14"))
+                    .containsEntry("expiry_date", java.sql.Date.valueOf("2027-06-12"));
+        }
+    }
+
+    @Nested
+    class 멱등 {
+
+        @Test
+        @DisplayName("같은 파일을 다시 받으면 DUPLICATE_FILE로 등록하지 않고 재고도 그대로다 (F02-01)")
+        void runOnce_sameFileTwice_appliedOnce() throws Exception {
+            // given
+            givenSample("inbox", "F01", F01);
+            ingestService.runOnce();
+            Map<String, BigDecimal> before = balances();
+            givenSample("inbox", "F01", F01);
+            // when
+            RunResult second = ingestService.runOnce();
+            // then
+            assertThat(second.files()).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM ingest_file", Integer.class)).isEqualTo(1);
+            assertThat(balances()).isEqualTo(before);
+            assertThat(DATA_DIR.resolve("rejected/" + F01 + ".csv")).exists();
+            invariants.assertAll();
+        }
+
+        @Test
+        @DisplayName("같은 거래를 다른 파일로 다시 받아도 재고는 한 번만 반영되고 중복으로 센다 (F02-03)")
+        void runOnce_sameTxnsInNewFile_countedAsDuplicates() throws Exception {
+            // given
+            givenSample("inbox", "F01", F01);
+            ingestService.runOnce();
+            Map<String, BigDecimal> before = balances();
+            String resent = "F01_20261214093000_000002";
+            givenFile("F01", resent, Files.readAllBytes(SAMPLES.resolve("inbox/F01/" + F01 + ".csv")));
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(fileRow(resent)).containsEntry("status", "COMPLETED")
+                    .containsEntry("ok_rows", 0).containsEntry("dup_rows", 8);
+            assertThat(balances()).isEqualTo(before);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_txn", Integer.class)).isEqualTo(8);
+            invariants.assertAll();
+        }
+
+        @Test
+        @DisplayName("같은 이름에 다른 내용이 오면 FILE_CONFLICT로 등록하지 않는다 (F02-01)")
+        void runOnce_sameNameDifferentContent_fileConflict() throws Exception {
+            // given
+            givenSample("inbox", "F01", F01);
+            ingestService.runOnce();
+            Map<String, BigDecimal> before = balances();
+            String changed = Files.readString(SAMPLES.resolve("inbox/F01/" + F01 + ".csv")).replace("1000.000", "999");
+            givenFile("F01", F01, changed.getBytes(StandardCharsets.UTF_8));
+            // when
+            RunResult second = ingestService.runOnce();
+            // then
+            assertThat(second.files()).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM ingest_file", Integer.class)).isEqualTo(1);
+            assertThat(balances()).isEqualTo(before);
+        }
+    }
+
+    @Nested
+    class 파일_거부 {
+
+        @Test
+        @DisplayName(".done이 없는 파일은 아직 쓰는 중으로 보고 등록하지 않는다")
+        void runOnce_noDone_notRegistered() throws Exception {
+            // given
+            givenSample("inbox", "F01", F01);
+            Files.delete(DATA_DIR.resolve("inbox/F01/" + F01 + ".done"));
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM ingest_file", Integer.class)).isZero();
+            assertThat(DATA_DIR.resolve("inbox/F01/" + F01 + ".csv")).exists();
+        }
+
+        @Test
+        @DisplayName("헤더·행 수·해시·파일명이 계약과 다르면 REJECTED로 남기고 적재하지 않는다")
+        void runOnce_contractViolations_rejected() throws Exception {
+            // given
+            byte[] sample = Files.readAllBytes(SAMPLES.resolve("inbox/F01/" + F01 + ".csv"));
+            String text = new String(sample, StandardCharsets.UTF_8);
+            givenFile("F01", "F01_20261214090000_000002", text.replace("txn_id,", "id,").getBytes(StandardCharsets.UTF_8));
+            givenFileWithDone("F01", "F01_20261214090000_000003", sample, 7, sha256(sample));
+            givenFileWithDone("F01", "F01_20261214090000_000004", sample, 8, "0".repeat(64));
+            givenFile("D01", "F01_20261214090000_000005", sample);   // F01 파일을 D01 폴더에
+            // when
+            RunResult result = ingestService.runOnce();
+            // then
+            assertThat(result.files()).isEmpty();
+            assertThat(jdbc.queryForList("SELECT file_name, message FROM ingest_file WHERE status = 'REJECTED'")
+                    .stream().collect(Collectors.toMap(r -> (String) r.get("file_name"),
+                            r -> ((String) r.get("message")).split(":")[0])))
+                    .containsExactlyInAnyOrderEntriesOf(Map.of(
+                            "F01_20261214090000_000002.csv", "HEADER_INVALID",
+                            "F01_20261214090000_000003.csv", "ROW_COUNT_MISMATCH",
+                            "F01_20261214090000_000004.csv", "HASH_MISMATCH",
+                            "F01_20261214090000_000005.csv", "FILE_NAME_INVALID"));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_txn", Integer.class)).isZero();
+            try (Stream<Path> rejected = Files.list(DATA_DIR.resolve("rejected"))) {
+                assertThat(rejected).hasSize(8);   // CSV와 .done 4쌍
+            }
+        }
+    }
+
+    @Nested
+    class 행_오류 {
+
+        @Test
+        @DisplayName("오류 행은 줄 번호·원문·코드로 격리하고 나머지 행은 계속 적재한다 (F02-02, F02-05)")
+        void runOnce_invalidSample_isolatesRowsAndContinues() throws Exception {
+            // given
+            givenSample("invalid", "F02", F02_INVALID);
+            // when
+            RunResult result = ingestService.runOnce();
+            // then
+            assertThat(result.files()).extracting(IngestService.FileRun::status).containsExactly(BatchStatus.COMPLETED);
+            Map<Integer, String> errors = jdbc.queryForList(
+                            "SELECT line_no, error_code FROM ingest_error ORDER BY line_no").stream()
+                    .collect(Collectors.toMap(r -> (Integer) r.get("line_no"), r -> (String) r.get("error_code")));
+            // ⑨ 검증기가 맡은 코드 (docs/samples/README.md 오류 샘플 표). 나머지 줄의 기대 코드는 ⑩에서 맞춘다
+            assertThat(errors).containsAllEntriesOf(Map.of(
+                    2, "MISSING_FIELD", 3, "INVALID_FORMAT", 4, "UNSUPPORTED_TYPE", 5, "SITE_MISMATCH",
+                    7, "UNKNOWN_CODE"));
+            assertThat(jdbc.queryForObject("SELECT raw_line FROM ingest_error WHERE line_no = 4", String.class))
+                    .startsWith("F02-T000000003,STOCK_ADJUST,");
+            // 15줄(정상 입고)은 앞 줄들의 오류와 상관없이 적재된다
+            assertThat(jdbc.queryForObject(
+                    "SELECT count(*) FROM inventory_txn WHERE source_txn_id = 'F02-T000000014'", Integer.class))
+                    .isEqualTo(1);
+            Map<String, Object> file = fileRow(F02_INVALID);
+            assertThat(file).containsEntry("status", "COMPLETED_WITH_ERRORS").containsEntry("total_rows", 16);
+            assertThat((Integer) file.get("ok_rows") + (Integer) file.get("dup_rows") + (Integer) file.get("error_rows"))
+                    .isEqualTo(16);
+            assertThat(file.get("error_rows")).isEqualTo(errors.size());
+            // 음수 재고 판정(16줄 NEGATIVE_STOCK)은 ⑩. 원장과 잔량의 일치는 지금도 지켜야 한다
+            invariants.assertTxnParentsExist();
+            invariants.assertLedgerEqualsBalance();
+        }
+    }
+
+    // --- 도우미 ---
+
+    private static Path createDataDir() {
+        try {
+            return Files.createTempDirectory("safeoo-ingest-test");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String today() {
+        return LocalDate.now(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.BASIC_ISO_DATE);
+    }
+
+    private void givenSample(String group, String site, String name) throws IOException {
+        Path target = Files.createDirectories(DATA_DIR.resolve("inbox").resolve(site));
+        for (String ext : List.of(".csv", ".done")) {
+            Files.copy(SAMPLES.resolve(group).resolve(site).resolve(name + ext), target.resolve(name + ext),
+                    StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** 내용에 맞는 .done을 만들어 둔다 */
+    private void givenFile(String folder, String name, byte[] csv) throws Exception {
+        long rows = new String(csv, StandardCharsets.UTF_8).lines().count() - 1;
+        givenFileWithDone(folder, name, csv, rows, sha256(csv));
+    }
+
+    private void givenFileWithDone(String folder, String name, byte[] csv, long rows, String sha256) throws IOException {
+        Path dir = Files.createDirectories(DATA_DIR.resolve("inbox").resolve(folder));
+        Files.write(dir.resolve(name + ".csv"), csv);
+        Files.writeString(dir.resolve(name + ".done"),
+                "{\"file\":\"" + name + ".csv\",\"rows\":" + rows + ",\"sha256\":\"" + sha256 + "\"}");
+    }
+
+    private static String sha256(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    private BigDecimal balance(String site, String lotNo) {
+        return jdbc.queryForObject("""
+                SELECT b.qty FROM inventory_balance b
+                JOIN site s ON s.site_id = b.site_id JOIN lot l ON l.lot_id = b.lot_id
+                WHERE s.site_code = ? AND l.lot_no = ?""", BigDecimal.class, site, lotNo);
+    }
+
+    private Map<String, BigDecimal> balances() {
+        return jdbc.queryForList("""
+                        SELECT s.site_code || ':' || l.lot_no AS k, b.qty FROM inventory_balance b
+                        JOIN site s ON s.site_id = b.site_id JOIN lot l ON l.lot_id = b.lot_id""").stream()
+                .collect(Collectors.toMap(r -> (String) r.get("k"), r -> (BigDecimal) r.get("qty")));
+    }
+
+    private Map<String, Object> fileRow(String name) {
+        return jdbc.queryForMap("SELECT * FROM ingest_file WHERE file_name = ?", name + ".csv");
+    }
+}
