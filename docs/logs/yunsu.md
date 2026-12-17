@@ -240,3 +240,24 @@
 ### 다음
 - ⑥ merge 후: 이 브랜치를 rebase, 실제 테이블에 seed 적재 확인, ⑦ PR
 - ⑨ 3-1 기본 Batch 적재 (12-15)
+
+## 2026-12-17 · ⑦ 마무리: 실제 테이블 적재 확인
+
+### 구현
+- ⑥ [PR #13](https://github.com/Safeoo/safeoo/pull/13) merge 후 `dev`로 rebase(충돌 없음). 코드 변경 없음. 생성기의 컬럼이 `V1__create_application_schema.sql`의 `site`·`supplier`·`customer`·`item`·`bom`과 그대로 맞았다.
+
+### 검증
+- `./gradlew test --rerun-tasks` 통과. 로컬 DB에 Flyway V1 적용(`success = t`)
+- 전체 seed 재생성: SHA-256 `91b38205…`로 12-14와 같음. 테스트용 seed도 재생성해 커밋된 파일과 차이 없음
+- 실제 V1 테이블에 두 seed를 각각 빈 테이블에 적재, 오류 없음
+  - 전체: 사업장 25, 공급사 80, 납품처 500, 품목 1,000(PRODUCT/EA 400, MATERIAL/KG 500, MATERIAL/EA 100), BOM 1,948. 공급사 없는 원재료 0, BOM 없는 완제품 0, BOM이 잘못된 유형을 가리키는 행 0, BOM 수량 0 이하 0
+  - 테스트용: 사업장 25, 공급사 4, 납품처 2, 품목 5, BOM 3. 고정값(M0101 S003 90일, M0412 S017 180일, P0123 180일) 일치
+  - 확인 후 마스터 테이블을 `TRUNCATE … RESTART IDENTITY CASCADE`로 비웠다
+- `python docs/samples/check_samples.py` 통과
+
+### 주의
+- seed 파일 안에 `BEGIN;`·`COMMIT;`이 있다. 바깥에서 `BEGIN … ROLLBACK`으로 감싸도 파일의 `COMMIT`에서 확정된다. 시험 적재 후에는 직접 비워야 한다.
+
+### 다음
+- ⑦ PR (검수 예원·찬솔)
+- ⑨ 3-1 기본 Batch 적재
