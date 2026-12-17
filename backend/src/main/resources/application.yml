@@ -53,6 +53,12 @@ management:
       show-details: always
 
 safeoo:
+  # 거래 파일 적재 (PROJECT_SPEC §8.2 파일, §10.3 transactionIngestJob)
+  ingest:
+    # inbox/·archive/·rejected/의 상위 폴더. backend/에서 실행(gradlew)하면 저장소의 data/
+    data-dir: ${INGEST_DATA_DIR:../data}
+    # loadStep chunk 크기 = 커밋 단위
+    chunk-size: 1000
   # 식약처 I0490 (PROJECT_SPEC §8.5, §10.7). 키는 루트 .env의 I0490_API_KEY. 없으면 앱은 뜨고 수집할 때 실패한다
   i0490:
     # http: 실제 호출 / fixture: ../fixtures/i0490/responses.json (키 없는 로컬 시연)
