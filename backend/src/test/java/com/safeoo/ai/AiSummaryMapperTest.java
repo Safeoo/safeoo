@@ -49,6 +49,15 @@ class AiSummaryMapperTest {
     }
 
     @Test
+    @DisplayName("원문이 비어 제품명·업체명이 빈 문자열이면 받고 null로 둔다")
+    void emptyIdentifiers() {
+        NoticeSummary s = mapper.toSummary(VALID.replace("\"양념돼지갈비\"", "\"\"").replace("\"태광푸드\"", "\"\""));
+
+        assertThat(s.productName()).isNull();
+        assertThat(s.manufacturer()).isNull();
+    }
+
+    @Test
     @DisplayName("빈 식별자와 null은 null로 둔다")
     void nullIdentifiers() {
         NoticeSummary s = mapper.toSummary(VALID.replace("\"2025.12.12. ~ 2026.12.09.\"", "null").replace("\"제조일로부터 1년\"", "\" \""));
@@ -68,6 +77,20 @@ class AiSummaryMapperTest {
             "{\"summary\": \" \", \"hazardType\": \"화학\", \"keyIdentifiers\": {\"productName\": \"a\", \"manufacturer\": \"b\", \"mfgDate\": null, \"expiry\": null}, \"severityHint\": \"높음\"}",
             "{\"summary\": \"요약\", \"hazardType\": \"화학\", \"keyIdentifiers\": {\"productName\": \"a\", \"manufacturer\": \"b\", \"mfgDate\": null, \"expiry\": null}, \"severityHint\": \"높음\", \"extra\": 1}"})
     void rejectsInvalid(String json) {
+        assertThatThrownBy(() -> mapper.toSummary(json)).isInstanceOf(AiResponseException.class);
+    }
+
+    @ParameterizedTest
+    @DisplayName("제품명·업체명이 없거나 null이면 거부한다")
+    @ValueSource(strings = {
+            "\"productName\": null, \"manufacturer\": \"b\"",
+            "\"productName\": \"a\", \"manufacturer\": null",
+            "\"manufacturer\": \"b\"",
+            "\"productName\": \"a\""})
+    void rejectsMissingIdentifiers(String identifiers) {
+        String json = "{\"summary\": \"요약\", \"hazardType\": \"화학\", \"keyIdentifiers\": {" + identifiers
+                + ", \"mfgDate\": null, \"expiry\": null}, \"severityHint\": \"높음\"}";
+
         assertThatThrownBy(() -> mapper.toSummary(json)).isInstanceOf(AiResponseException.class);
     }
 
