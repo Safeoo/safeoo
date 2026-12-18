@@ -14,4 +14,8 @@ public interface MatchCandidateDao {
      */
     int insertIfAbsent(@Param("noticeId") long noticeId, @Param("itemId") long itemId,
                        @Param("method") String method, @Param("evidence") String evidence);
+
+    /** AI 후보. confidence를 함께 넣는다. 이미 있는 (공고, 품목) 후보는 그대로 둔다 */
+    int insertAiIfAbsent(@Param("noticeId") long noticeId, @Param("itemId") long itemId,
+                         @Param("confidence") java.math.BigDecimal confidence, @Param("evidence") String evidence);
 }
