@@ -3,7 +3,7 @@
 사용법 (저장소 루트에서): python docs/samples/check_samples.py
 
 - 표준 라이브러리만 쓴다.
-- 품목 마스터는 ⑦ 마스터 데이터가 나오기 전까지 쓰는 임시 규칙이다(MASTER_* 상수).
+- 마스터는 `simulator/generate_master.py`가 seed 42로 만드는 것과 같다(⑦). 샘플과 마스터가 어긋나면 여기서 잡힌다.
 - 정상 샘플(inbox/)은 오류 0건, 오류 샘플(invalid/)은 EXPECTED와 같은 오류가 나와야 통과한다.
 - Writer 단계 판정(TXN_CONFLICT, NEGATIVE_STOCK, 기존 LOT 날짜)은 메모리 상태로 흉내 낸다.
 """
@@ -50,29 +50,25 @@ RE = {
 }
 
 
-# --- 임시 마스터: P0001~P0400 완제품(EA), M0001~M0500 원재료(KG), M0501~M0600 원재료(EA) ---
+# --- 마스터: simulator/generate_master.py (seed 42) ---
+sys.path.insert(0, str(ROOT.parent.parent / "simulator"))
+import generate_master  # noqa: E402
+
+_MASTER = generate_master.generate(42)
+MASTER_ITEMS = {i["code"]: (i["type"], i["unit"]) for i in _MASTER["items"]}
+MASTER_PARTIES = {
+    "SITE": {s["code"] for s in _MASTER["sites"]},
+    "CUSTOMER": {c["code"] for c in _MASTER["customers"]},
+    "SUPPLIER": {s["code"] for s in _MASTER["suppliers"]},
+}
+
+
 def master_item(code):
-    m = RE["item"].match(code)
-    if not m:
-        return None
-    kind, n = m.group(1), int(m.group(2))
-    if kind == "P" and 1 <= n <= 400:
-        return ("PRODUCT", "EA")
-    if kind == "M" and 1 <= n <= 600:
-        return ("MATERIAL", "KG" if n <= 500 else "EA")
-    return None
+    return MASTER_ITEMS.get(code)
 
 
 def known_party(cp_type, code):
-    if cp_type == "SITE":
-        return bool(RE["site"].match(code))
-    if cp_type == "CUSTOMER":
-        m = RE["customer"].match(code)
-        return bool(m) and 1 <= int(m.group(1)) <= 500
-    if cp_type == "SUPPLIER":
-        m = RE["supplier"].match(code)
-        return bool(m) and 1 <= int(m.group(1)) <= 80
-    return False
+    return code in MASTER_PARTIES.get(cp_type, set())
 
 
 def parse_date(v):

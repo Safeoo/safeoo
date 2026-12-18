@@ -1,41 +1,30 @@
 # 찬솔 작업
 
-> 담당자가 수시로 갱신한다. 현재 작업과 다음 작업만 둔다. · 갱신: 2026-12-14
+> 담당자가 수시로 갱신한다. 현재 작업과 다음 작업만 둔다. · 갱신: 2026-12-17
 > 안정성 축: **장애 복구** (멈추거나 실패했을 때 정상 상태로 돌아오는가)
 
 ## 현재 작업
-외부 API·LLM 연동 코드 환경 + 3-3 장애 복구 검증 시나리오 초안 (12-14)
+F05-01·F06-01 DB 연결: `recallNoticeJob`(수집 → 규칙 매칭 → AI 요약)과 공고·AI 장애 복구 테스트 (12-17)
 
 ## 참고할 명세
-- `PROJECT_SPEC.md`
-  - §8.5 I0490 외부 데이터 계약, §10.4 AI 계약, §10.7 외부 연동 설정
-  - §10.3 Batch Job·Step (`transactionIngestJob`, `recallNoticeJob`)
-  - §7.3 파일 상태 전이, §7.4 회수·AI 정책
-  - §12.3 이상 시나리오 기대 결과, NFR-REC-01
-  - F02-05~08, F05-01, F06-01·02·05
-- `docs/CONVENTIONS.md` §2.4 외부 데이터 변환, §2.5 인터페이스 + 대체 구현, §3.2 외부 API·시간
-- `docs/TEAM_PLAN.md` §1.3 (교차 검증), §5 (3-3)
+- `PROJECT_SPEC.md` §7.4 회수·AI 정책, §10.3 `recallNoticeJob`, §10.4 AI-SUM, F05-01·F05-03·F06-01·F06-06
+- `docs/RECOVERY_SCENARIOS.md` RC-11~16, RC-21~23, RC-26
 
 ## 선행 조건
-- ③ merge (완료, PR #3)
-- 코드 작성은 ⑤ 환경 구축(윤수)이 merge된 뒤. 그 전에는 설정 계약과 시나리오만 확정한다.
+- ⑥ DDL(#13) merge됨. F06-01 요약(#15) 위에 쌓아서 작업한다.
+- ⑪ 3-3(거래 적재 RC-01~09)은 ⑨(#17, 윤수)가 아직 merge 전이라 뒤로 미룸
 
 ## 구현 범위
-- §10.7 외부 연동 설정: 의존성, 환경변수와 설정 키, 재시도·타임아웃 정책, 코드 경계 → ⑤에서 윤수가 반영
-- `docs/RECOVERY_SCENARIOS.md`: 장애 복구 합격 기준, 결과 비교 방법, 장애 주입 방법, 시나리오(거래 적재·공고·AI·API)
+- DAO: `RecallNoticeDao`(자연키 upsert, 상태 갱신), `MatchCandidateDao`, `ItemDao`(`ItemFinder` 구현), `AiCallLogDao`
+- `recallNoticeJob(runDate)`: noticeFetchStep(수집·반영 한 트랜잭션) → ruleMatchStep → aiSummaryStep(Chunk 10)
+- `RecallNoticeService`: 실패한 날짜는 재시작, 완료된 날짜는 `rerunAt`으로 새 실행
+- `ai_status`: `AI_FAILED` 3번째면 `MANUAL_REQUIRED`
 
 ## 완료 기준
-- §10.7과 시나리오 초안 PR 생성, 검수 윤수·예원 (공통 영역: 2명 승인)
-- 시나리오마다 기대 결과의 명세 근거가 있다
-- 교차 검증자(예원)가 읽고 빠진 경우를 코멘트할 수 있다
-
-## 안정성 축 관련
-- 장애 복구(찬솔): 재시작 결과 = 무중단 결과, 재처리 1회 반영, 외부 API·AI 실패 시 Job이 멈추지 않거나 같은 파라미터로 재시작 가능
-- 처리 안정성(윤수): I0490 타임아웃·페이지 크기, LLM 재시도를 한 곳에서만(Spring AI 재시도 끔) → 윤수 검수
-- 데이터 정합성(예원): 결과 스냅샷 항목, 재처리·재수집 후 불변식 → 예원 검수(교차 검증자)
+- 실제 PostgreSQL 통합 테스트로 RC-11~16, 21~23, 26 확인
+- 같은 날짜를 다시 돌려도 공고·후보·요약·LLM 호출이 늘지 않는다
 
 ## 다음 작업
-- F05-01~03 공고 수집 Job·upsert·규칙 매칭 (12-15). ⑤가 늦으면 `I0490Client`·변환 클래스·fixture 테스트부터 한다.
-  - 같은 PR에 `backend/settings.gradle`에 Gradle toolchain 자동 내려받기(`org.gradle.toolchains.foojay-resolver-convention`)를 추가한다. ⑤(PR #9)는 JDK 17이 없으면 빌드가 실패한다.
-- F06-01 공고 AI 요약 Step (12-16)
-- ⑪ 3-3 장애 복구: RC-01~09를 배치 통합 테스트로 (12-17)
+- 12-18: F06-02 AI 후보 매칭(Tool Calling) → aiMatchStep, `UNPROCESSED` 공고를 `AI_CANDIDATES`/`NO_MATCH`/`AI_FAILED`로
+- ⑨ merge 후: ⑪ 3-3 거래 적재 장애 복구 RC-01~09
+- 12-21: F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 화면

@@ -181,7 +181,7 @@
 ### 결정과 이유
 - **Spring Boot 4.1.3**: 명세에는 3.x였지만 Initializr가 4.0 이상만 제공한다. 4.2.0은 MyBatis 스타터(4.1.0)의 지원 범위(4.2.0 미만) 밖이라 4.1의 최신 안정판을 골랐다. Spring Batch도 6이 된다.
 - **Batch 스타터는 `spring-boot-starter-batch-jdbc`**: Boot 4부터 기본 Batch 스타터는 DB 없이 메모리에 실행 정보를 둔다. 재시작(⑪)과 실행 이력 화면(F07-02)에는 DB에 저장하는 JDBC 방식이 필요하다.
-- **Batch 메타 테이블은 Spring 스크립트로 생성(`initialize-schema: always`)**: Flyway 파일로 만들면 B의 마이그레이션 번호와 섞인다. 이미 있으면 건너뛴다(테스트 2회 연속 실행으로 확인).
+- **Batch 메타 테이블은 Spring 스크립트로 생성(`initialize-schema: always`)**: Flyway 파일로 만들면 예원의 마이그레이션 번호와 섞인다. 이미 있으면 건너뛴다(테스트 2회 연속 실행으로 확인).
 - **앱 시작 때 Job 자동 실행 끔(`spring.batch.job.enabled: false`)**: 실행은 스케줄러와 수동 실행 API가 맡는다.
 - **설정값은 루트 `.env` 하나**: `docker compose`와 앱이 같은 파일을 읽는다(`spring.config.import`). 값이 한 곳에만 있어 어긋나지 않는다.
 - **앱 계정 = DB 소유자(슈퍼유저 아님)**: Flyway의 테이블 생성과 `pg_trgm` 설치(신뢰 확장이라 소유자면 가능)는 되고, 다른 DB·서버 설정 권한은 없다.
@@ -204,3 +204,60 @@
 
 ### 다음
 - ⑦ 샘플 CSV·마스터 데이터 (⑥ DDL 확정 후 마스터 seed)
+
+## 2026-12-14 · ⑦ 샘플·마스터 데이터
+
+### 구현
+- `simulator/generate_master.py` (F01-01): 사업장 25, 공급사 80, 납품처 500, 품목 1,000(완제품 400 + 원료 500 + 포장재 100), BOM 1,948행을 seed 42로 생성 → PostgreSQL seed SQL
+  - 전체: `data/generated/master_seed.sql` (Git 제외, 언제든 다시 생성)
+  - 테스트용(`--profile test`): `backend/src/test/resources/seed/master_test.sql` (커밋). 사업장 전체 + `docs/samples` CSV가 쓰는 코드 + 그 BOM 원재료
+- `simulator/README.md`: 사용법, 규모, 고정값
+- `docs/samples/check_samples.py`: 임시 마스터 규칙 대신 생성기의 실제 마스터(seed 42)로 검증
+
+### 결정과 이유
+- **원재료 단위 범위 확정**: `M0001`~`M0500` KG(원료), `M0501`~`M0600` EA(포장재). ①의 임시 규칙을 그대로 확정했다. 샘플과 검증 스크립트가 이미 이 규칙을 쓴다.
+- **샘플 품목 값 고정**: `M0412`(공급사 S017, 소비기한 180일), `M0101`(S003, 90일), `P0123`(180일, BOM M0412 0.5·M0101 0.2). 무작위로 만들면 `docs/samples`의 공급사·제조일~소비기한·생산 투입량과 어긋난다.
+- **바코드는 GS1 `20` 접두, 품목보고번호는 `V` 접두**: 실제 상품 번호와 우연히 같으면 회수 공고 규칙 매칭(바코드·보고번호)에서 가짜 후보가 생긴다. `20`~`29`는 매장 내부용 번호대라 실제 유통 바코드와 겹치지 않고, 실제 보고번호는 숫자뿐이다.
+- **전체 seed는 커밋하지 않고 테스트용 작은 seed만 커밋**: 전체(약 200KB)는 생성물이라 다시 만들면 된다. 테스트는 Git만 받아서 돌아가야 하므로 테스트용은 커밋한다. 둘 다 같은 생성 결과에서 나와 값이 어긋나지 않는다.
+- **ID는 코드로 찾아 넣는다**: `supplier_id`, BOM의 `product_id`·`material_id`를 SQL 안에서 코드로 조인한다. IDENTITY 값에 기대지 않아 넣는 순서나 기존 데이터에 영향받지 않는다.
+- **⑨ 적재 테스트는 `docs/samples` CSV를 그대로 읽는다(제안)**: 복사본을 두면 두 곳이 어긋난다.
+
+### 검증
+- 같은 seed로 두 번 생성: SHA-256 동일(`91b38205…`). seed 7은 다른 해시
+- 검증용 임시 스키마에 PR #5 DDL의 마스터 테이블 5개를 PostgreSQL 문법으로 만들어 두 seed를 모두 적재한 뒤 스키마 삭제
+  - 전체: 사업장 25, 공급사 80, 납품처 500, 품목 1,000(PRODUCT/EA 400, MATERIAL/KG 500, MATERIAL/EA 100), BOM 1,948
+  - 공급사 없는 원재료 0, BOM 없는 완제품 0, BOM에 완제품이 원재료로 들어간 행 0, 이름 중복 0
+  - 소비기한: 원료 33~365일, 완제품 10~540일(명세 범위 안)
+  - 고정값: M0101 S003 90일, M0412 S017 180일, P0123 180일, BOM 일치
+  - 테스트용: 사업장 25, 공급사 4, 납품처 2, 품목 5, BOM 3
+- `python docs/samples/check_samples.py`: 실제 마스터 기준으로 통과. 오류 샘플의 미등록 품목 `M9999`는 그대로 `UNKNOWN_CODE`
+
+### 미해결
+- 실제 테이블 적재는 예원의 ⑥(Flyway) 이후에 확인한다. 컬럼이 PR #5와 달라지면 생성기의 `to_sql`을 맞춘다.
+- 품목 이름과 BOM은 무작위 조합이라 의미가 맞지 않을 수 있다(예: 소면에 대두유). 적재·정합성 검증에는 영향이 없다. 공고와 연결된 품목(F01-06)은 3-2(예원)에서 따로 만든다.
+- 생성기는 Python 3.9에서 실행 확인(명세 기준 3.11+). 3.9 이상 표준 라이브러리만 쓴다.
+
+### 다음
+- ⑥ merge 후: 이 브랜치를 rebase, 실제 테이블에 seed 적재 확인, ⑦ PR
+- ⑨ 3-1 기본 Batch 적재 (12-15)
+
+## 2026-12-17 · ⑦ 마무리: 실제 테이블 적재 확인
+
+### 구현
+- ⑥ [PR #13](https://github.com/Safeoo/safeoo/pull/13) merge 후 `dev`로 rebase(충돌 없음). 코드 변경 없음. 생성기의 컬럼이 `V1__create_application_schema.sql`의 `site`·`supplier`·`customer`·`item`·`bom`과 그대로 맞았다.
+
+### 검증
+- `./gradlew test --rerun-tasks` 통과. 로컬 DB에 Flyway V1 적용(`success = t`)
+- 전체 seed 재생성: SHA-256 `91b38205…`로 12-14와 같음. 테스트용 seed도 재생성해 커밋된 파일과 차이 없음
+- 실제 V1 테이블에 두 seed를 각각 빈 테이블에 적재, 오류 없음
+  - 전체: 사업장 25, 공급사 80, 납품처 500, 품목 1,000(PRODUCT/EA 400, MATERIAL/KG 500, MATERIAL/EA 100), BOM 1,948. 공급사 없는 원재료 0, BOM 없는 완제품 0, BOM이 잘못된 유형을 가리키는 행 0, BOM 수량 0 이하 0
+  - 테스트용: 사업장 25, 공급사 4, 납품처 2, 품목 5, BOM 3. 고정값(M0101 S003 90일, M0412 S017 180일, P0123 180일) 일치
+  - 확인 후 마스터 테이블을 `TRUNCATE … RESTART IDENTITY CASCADE`로 비웠다
+- `python docs/samples/check_samples.py` 통과
+
+### 주의
+- seed 파일 안에 `BEGIN;`·`COMMIT;`이 있다. 바깥에서 `BEGIN … ROLLBACK`으로 감싸도 파일의 `COMMIT`에서 확정된다. 시험 적재 후에는 직접 비워야 한다.
+
+### 다음
+- ⑦ PR (검수 예원·찬솔)
+- ⑨ 3-1 기본 Batch 적재

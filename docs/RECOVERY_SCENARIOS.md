@@ -1,7 +1,7 @@
 # 장애 복구 검증 시나리오 (초안)
 
 > 안정성 축 **장애 복구**(찬솔)의 검증 시나리오와 합격 기준이다(`docs/TEAM_PLAN.md` §1.3). 교차 검증자는 **예원**이며, 이 시나리오를 직접 실행해 재현하고 빠진 경우를 추가한다.
-> 상태: 초안(2026-12-14). 코드가 생기면 시나리오마다 배치 통합 테스트 또는 검증 SQL로 바꾸고, 아래 표의 "자동화" 칸을 채운다.
+> 상태: 초안(2026-12-14). 2026-12-17 공고·AI 시나리오(RC-11~16, 21~23, 26)를 배치 통합 테스트로 자동화. 코드가 생기면 시나리오마다 배치 통합 테스트 또는 검증 SQL로 바꾸고, 아래 표의 "자동화" 칸을 채운다.
 > 근거: `PROJECT_SPEC.md` F02-05~08, F05-01, F06-01·02·05, §7.3·§7.4, §10.3, §10.7, §12.3, NFR-REC-01.
 
 ## 1. 합격 기준
@@ -20,12 +20,14 @@
 
 | 항목 | 비교 |
 |---|---|
-| 거래 | 건수, `(site, source_txn_id)` 키 목록(정렬 후 비교), 증감 수량 합계 |
+| 거래 | 건수, 증감 수량 합계, `(site, source_txn_id)`별 `content_hash` 목록(키 순 정렬 후 비교) |
 | 재고 잔량 | 사업장·LOT별 잔량 전체 행 |
 | 파일 | 파일별 최종 상태, 정상·중복·오류 행 수 |
 | 오류 | 오류 코드별 건수 |
 | 공고 | 공고 수, `RTRVLDSUSE_SEQ` 목록, 공고별 내용 해시 |
 | 불변식 | §12.2 정합성 SQL 전부 0행 (거래 합계 = 잔량, 음수 재고 0 등) |
+
+거래는 키 목록과 수량 합계만으로는 부족하다. 키와 합계가 같아도 개별 거래의 LOT·유형·시각 등이 다를 수 있다(예: 두 거래의 수량이 서로 바뀐 경우). 그래서 키마다 원본 행의 `content_hash`(§10.3 Writer의 중복 판정 값)를 함께 비교한다. 재고 잔량은 사업장·LOT별 전체 행을 비교하므로 따로 해시를 두지 않는다.
 
 메타 테이블(Spring Batch 실행 이력, `ai_call_log`)은 비교하지 않는다. 장애 실행에서 더 많은 것이 정상이다.
 
@@ -60,24 +62,24 @@
 
 | ID | 상황 (주입) | 기대 결과 | 확인 | 단계 |
 |---|---|---|---|---|
-| RC-11 | I0490이 오류 코드 반환 (INFO-300·500, ERROR-500 등) | fetchStep `FAILED`, 결과 코드·메시지 저장(키 마스킹). 공고 테이블 변화 0. 같은 `runDate`로 재시작하면 정상 수집 | Step 상태, 공고 수 | STEP 4 |
-| RC-12 | I0490 연결 실패·read timeout(30s 초과) | RC-11과 같다 | 같음 | STEP 4 |
-| RC-13 | I0490 INFO-200 (변경분 없음) | 정상 종료, 수집 0건. 실패로 처리하지 않는다 | Job `COMPLETED` | STEP 4 |
-| RC-14 | upsertStep 중 강제 종료 → 재시작 | 공고 행 증가 0(자연키). 내용이 바뀐 공고만 `last_changed_at` 갱신 | 공고 수·해시 | STEP 4 |
-| RC-15 | 같은 날짜를 완료 후 다시 수집 | 공고 행 증가 0, 변경 없는 공고의 `last_changed_at` 그대로 | 스냅샷 변화 0 | STEP 4 |
-| RC-16 | 19시 전 실행으로 INFO-700 | 스케줄 이상으로 Step 실패 처리 + 운영 화면 표시(§8.5) | Step 상태 | STEP 4 |
+| RC-11 | I0490이 오류 코드 반환 (INFO-300·500, ERROR-500 등) | fetchStep `FAILED`, 결과 코드·메시지 저장(키 마스킹). 공고 테이블 변화 0. 같은 `runDate`로 재시작하면 정상 수집 | Step 상태, 공고 수 | STEP 4 · 자동화 `RecallNoticeJobTest` |
+| RC-12 | I0490 연결 실패·read timeout(30s 초과) | RC-11과 같다 | 같음 | STEP 4 · 자동화 `RecallNoticeJobTest` |
+| RC-13 | I0490 INFO-200 (변경분 없음) | 정상 종료, 수집 0건. 실패로 처리하지 않는다 | Job `COMPLETED` | STEP 4 · 자동화 `RecallNoticeJobTest` |
+| RC-14 | upsertStep 중 강제 종료 → 재시작 | 공고 행 증가 0(자연키). 내용이 바뀐 공고만 `last_changed_at` 갱신 | 공고 수·해시 | STEP 4 · 자동화 `RecallNoticeJobTest`(저장 중 DB 오류 주입. 수집·반영이 한 트랜잭션이라 전부 롤백) |
+| RC-15 | 같은 날짜를 완료 후 다시 수집 | 공고 행 증가 0, 변경 없는 공고의 `last_changed_at` 그대로 | 스냅샷 변화 0 | STEP 4 · 자동화 `RecallNoticeJobTest` |
+| RC-16 | 19시 전 실행으로 INFO-700 | 스케줄 이상으로 Step 실패 처리 + 운영 화면 표시(§8.5) | Step 상태 | STEP 4 · 자동화 `RecallNoticeJobTest` |
 | RC-17 | pdfReportStep 실패 후 재실행 | 같은 날짜 보고서는 덮어써서 1개(`report` UNIQUE(type, date)) | 보고서 수 | STEP 4 |
 
 ### 2.3 AI (F06)
 
 | ID | 상황 (주입) | 기대 결과 | 확인 | 단계 |
 |---|---|---|---|---|
-| RC-21 | AI-SUM 응답 30s 초과 | 그 공고만 `AI_FAILED`, 나머지 공고는 계속 처리(skip). Job `COMPLETED` | 공고 상태 | STEP 4 |
-| RC-22 | AI-SUM 응답이 JSON 스키마 위반 | RC-21과 같다. 잘못된 응답은 저장하지 않는다 | 요약 저장 0 | STEP 4 |
-| RC-23 | 같은 공고가 3회 연속 `AI_FAILED` | `MANUAL_REQUIRED`로 전이, 다음 실행부터 AI 호출 대상에서 빠짐. 수동 검색으로 후보 추가 가능(F06-05) | 상태 전이, 호출 수 | STEP 4 |
+| RC-21 | AI-SUM 응답 30s 초과 | 그 공고만 `AI_FAILED`, 나머지 공고는 계속 처리(skip). Job `COMPLETED` | 공고 상태 | STEP 4 · 자동화 `RecallNoticeJobTest` |
+| RC-22 | AI-SUM 응답이 JSON 스키마 위반 | RC-21과 같다. 잘못된 응답은 저장하지 않는다 | 요약 저장 0 | STEP 4 · 자동화 `RecallNoticeJobTest` |
+| RC-23 | 같은 공고가 3회 연속 `AI_FAILED` | `MANUAL_REQUIRED`로 전이, 다음 실행부터 AI 호출 대상에서 빠짐. 수동 검색으로 후보 추가 가능(F06-05) | 상태 전이, 호출 수 | STEP 4 · 자동화 `RecallNoticeJobTest` |
 | RC-24 | AI-MATCH가 Tool 결과에 없는 itemCode 반환 (환각) | 1회 재요청 → 또 실패하면 `AI_FAILED`. 후보 저장 0 | 후보 수 | STEP 4 |
 | RC-25 | LLM 키 만료·한도 초과 (401·429) | 해당 실행의 AI 대상 공고 전부 `AI_FAILED`, Job은 완료. 키를 바꾸고(설정만) 다음 실행에서 재시도 | 공고 상태 | STEP 4 |
-| RC-26 | `safeoo.ai.enabled=false` | LLM 호출 0. 공고 → 수동 후보 → 회수 등록까지 가능(F06-05 인수 조건) | 호출 로그 0, 회수 등록 성공 | STEP 4 |
+| RC-26 | `safeoo.ai.enabled=false` | LLM 호출 0. 공고 → 수동 후보 → 회수 등록까지 가능(F06-05 인수 조건) | 호출 로그 0, 회수 등록 성공 | STEP 4 · 자동화 `RecallNoticeJobTest`(LLM 호출·로그 0, 규칙 후보 생성까지. 회수 등록은 F05-04 후) |
 
 ### 2.4 화면·API
 
@@ -87,6 +89,6 @@
 
 ## 3. 정해야 할 것
 
-- **완료된 Job을 같은 날짜로 다시 돌리는 방법**: Spring Batch는 `COMPLETED` 인스턴스를 같은 파라미터로 다시 실행하지 않는다. 수동 재실행(F07-03, RC-15)용 식별 파라미터(예: 실행 시각)를 둘지 ⑨에서 윤수와 정한다.
+- **완료된 Job을 같은 날짜로 다시 돌리는 방법**: Spring Batch는 `COMPLETED` 인스턴스를 같은 파라미터로 다시 실행하지 않는다. 수동 재실행(F07-03, RC-15)용 식별 파라미터(예: 실행 시각)를 둘지 ⑨에서 윤수와 정한다. → `recallNoticeJob`은 정했다(2026-12-17): 완료된 날짜면 `RecallNoticeService`가 `rerunAt`을 더해 새 실행으로 돌리고, 실패한 날짜면 `runDate`만으로 재시작한다. 거래 적재 Job은 ⑨에서 정한다.
 - **`FAILED` 파일의 표시 방법**: 강제 종료 시점에는 메타 테이블과 `ingest_file` 모두 `PROCESSING`으로 남는다. 앱 기동 시 남은 실행을 `FAILED`로 정리할지, 운영 화면에서 "중단됨"으로 표시할지 ⑨·⑪에서 정한다.
 - **스냅샷 비교 SQL**: DB가 정해진 뒤(PR #6, DEC-019) ⑪에서 실제 SQL로 쓴다.

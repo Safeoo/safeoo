@@ -106,3 +106,107 @@
 
 ### 다음
 - F05-01~03 공고 수집 Job·upsert·규칙 매칭 (12-15)
+
+## 2026-12-15 · F05-01·F05-03 공고 수집·규칙 매칭 (DB 없는 부분)
+
+### 구현
+- `service.notice.i0490`: `I0490Client`(외부 경계) → `HttpI0490Client` / `FixtureI0490Client`, 응답 래퍼 `I0490Response`, 외부 DTO `I0490Row`, 변환 `I0490NoticeMapper`
+- `service.notice`: `NoticeFetcher`(페이지 루프), `NoticeRuleMatcher`, `ItemFinder`
+- `domain.notice`: `RecallNotice`, `DateRange`, `MatchMethod`, `RuleMatch`
+- `config`: `I0490Properties`(`safeoo.i0490.*`), `I0490Config`(모드별 구현 선택). `application.yml`, `.env.example`에 `I0490_MODE`
+- `backend/settings.gradle`: foojay toolchain 플러그인. JDK 25만 있는 PC에서 ⑤ 빌드가 실패했다
+
+### 결정과 이유
+- **⑥ DDL 전이라 DB를 쓰지 않는 부분만**: 공고 테이블을 내가 만들면 예원의 ⑥과 번호·내용이 겹친다. Job·upsert는 ⑥ 후에 붙인다.
+- **I0490 클라이언트 재시도 없음**: 실패하면 Step을 실패시키고 같은 runDate로 재시작한다(§10.7). INFO-700도 실패(19:30 실행에서 나오면 스케줄 이상).
+- **인증키 가리기**: RestClient 예외 메시지에 키가 든 URL이 들어간다. 메시지와 원인 예외 모두 `***`로 바꾸고, 원래 스택은 남긴다.
+- **키가 없어도 앱은 뜬다**: 키 검사는 호출할 때 한다. 키 없는 팀원의 `contextLoads`가 깨지지 않게.
+- **내용 해시 = 원문 19개 필드 고정 순서의 SHA-256**: 새 필드가 생겨도 해시는 그대로다. 필드 순서를 바꾸면 전체가 "변경"이 되니 바꾸지 않는다.
+- **날짜 범위**: 문구 안 날짜를 모두 찾아 가장 이른 날~가장 늦은 날. 실제 399건을 보고 형식을 정했다: `2026-12-09`, `2026.12.09.`, `2027. 5. 21.`, `20271130`, `'27.04.01.`, `27.8.25`, 여러 날짜 나열. 연월만(`2012.12~2013.04`), 상대 기간, "미표시" 등은 날짜 없음 → F05-05에서 전체 LOT 후보.
+- **바코드**: 쉼표로 여러 개가 오고(`8809003291000, 8809003291222`) "미표시", "무표시 제품" 같은 문구가 섞인다(399건 중 50건이 숫자만이 아님). 영문·숫자로만 된 조각만 쓴다.
+- **규칙 매칭**: 바코드로 하나라도 찾으면 품목제조보고번호는 보지 않는다(§7.4 순서). `ItemFinder`는 ⑥ 후 MyBatis 매퍼가 확장해 구현한다(매퍼는 인터페이스 1구현 금지의 예외).
+- **같은 공고가 두 페이지에 오면 나중 것을 남긴다**: 행 순서가 정렬되어 있지 않아 자연키로만 판단한다.
+
+### 검증
+- `./gradlew test --tests 'com.safeoo.service.*' --tests 'com.safeoo.config.*'`: 48개 통과
+  - HTTP는 `MockRestServiceServer`에 fixture 원문을 돌려줌(https 경로, CHNG_DT, `row` 없는 오류 응답, 네트워크 오류 시 키 가림)
+  - 매칭 순서를 일부러 깨뜨리면 `NoticeRuleMatcherTest`가 실패하는 것 확인
+- `./gradlew test` 전체: DB 테스트 4개 실패. 원인은 이 PC 환경이다(`.env`에 DB 값 없음, 5432 포트에 Docker가 아닌 PostgreSQL이 응답). 처음에는 `NoticeFetcher` 생성자가 둘이라 컨텍스트가 뜨지 않았고 `@Autowired`로 고쳤다.
+
+### 미해결
+- Docker DB로 `contextLoads`·`bootRun` 확인은 아직(Docker Desktop을 켜지 않음).
+- `ItemFinder` 실제 SQL, upsert, `match_candidate` 저장은 ⑥ 후.
+
+### #8 리뷰 반영
+- 복구 결과 비교에 `(site, source_txn_id)`별 `content_hash`를 추가했다. 키 목록과 수량 합계가 같아도 개별 거래 내용은 다를 수 있다는 의견. #8이 이 커밋 전에 merge되어 이 PR에 함께 넣었다.
+
+### 다음
+- 12-16: F06-01 공고 AI 요약 Step (Spring AI 2.0.x)
+
+## 2026-12-16 · F06-01 공고 AI 요약 (DB 없는 부분)
+
+### 구현
+- Spring AI 2.0.3(`spring-ai-bom`, `spring-ai-starter-model-openai`), `application.yml`에 `spring.ai.openai.*`·`safeoo.ai.enabled`
+- `ai`: `NoticeSummarizer` → `SpringAiNoticeSummarizer` / `DisabledNoticeSummarizer`, `SummaryResult`, `AiSummaryMapper`
+- `domain.notice.NoticeSummary`(위해 유형·심각도 enum)
+- 프롬프트 `ai-sum_v1.st`와 스키마를 `backend/src/main/resources/prompts/`로 옮김
+- 명세 §10.4 프롬프트 위치, §10.7 LLM 설정 확정 (v0.9)
+
+### 결정과 이유
+- **응답은 strict json_schema로 받고 서버에서도 다시 검증**: 스키마 파일 하나를 요청과 검증에 같이 쓴다. 모르는 필드, 목록에 없는 위해 유형·심각도, 빈 요약, 300자 넘는 요약은 거부한다.
+- **실패는 예외가 아니라 `FAILED` 결과**: 공고 하나의 실패가 Step을 멈추지 않게. 호출 예외는 예외 종류만 남긴다(메시지에 키·헤더가 섞일 수 있어서). 응답 원문은 `ai_call_log`용으로 남긴다.
+- **입력 형식은 ③ v1 평가와 같게**: 원문 필드명 7개 JSON, 빈 값은 `""`. 평가 결과(40/40)를 그대로 기준으로 삼기 위해서다.
+- **사용자 메시지를 템플릿으로 렌더링하지 않는다**: 공고 JSON의 `{}`가 템플릿 문법으로 해석되지 않게 `SystemMessage`·`UserMessage`를 직접 넘긴다.
+
+### 실호출로 확인한 것 (GMS, gpt-4.1-mini, 공고 2건, 임시 테스트로 1회만 실행하고 커밋하지 않음)
+- **`base-url`에 `/v1`을 넣어야 한다.** `.../api.openai.com/v1` 성공(2건 모두 스키마 통과), `/v1` 없이는 404. 2.0이 공식 `openai-java` SDK를 써서 1.x와 반대다. §10.7에 적어 두었던 "`/v1` 없이"를 고쳤다.
+- **재시도는 `spring.ai.openai.max-retries`(기본 3)로 끈다.** `spring.ai.retry.*`는 2.0 OpenAI 스타터에 재시도 모듈이 없어 적용되지 않는다(자동 설정이 `TransientAiException` 클래스를 찾지 못함).
+- 타임아웃은 `spring.ai.openai.timeout`.
+- 첫 호출 11s, 두 번째 1.9s. 첫 호출은 SDK 초기화가 포함된 것으로 보인다. ⑪에서 30s 타임아웃 근처인지 다시 본다.
+- 키 설정이 아예 없으면 OpenAI 자동 설정이 시작 때 실패한다. yml 기본값 `""`이면 뜬다. `safeoo.ai.enabled=false`여도 자동 설정은 돈다.
+
+### 검증
+- `./gradlew test --tests 'com.safeoo.ai.*' --tests 'com.safeoo.service.*' --tests 'com.safeoo.config.*'`: 67개 통과
+  - LLM은 고정 응답 `ChatModel`로 대신했다. 요청 메시지 2개(시스템 v1, 공고 JSON), strict json_schema 옵션, 실패 처리 확인
+  - 빈 Spring 컨텍스트에서 설정별 구현 선택과 키 없이 기동을 확인했다(Boot 자동 설정의 `JsonMapper` 사용)
+- 고정 응답 `ChatModel`은 `getOptions()`가 OpenAI 옵션이어야 요청 옵션이 합쳐진다. `ChatClient`가 모델 옵션에 요청 옵션을 합치는 방식이라서다.
+
+### 미해결
+- 요약 결과·`ai_status`·`ai_retry` 저장, `ai_call_log`, aiSummaryStep(Chunk 10, fault-tolerant) 연결은 ⑥ 후.
+- `AI_FAILED`가 3회면 `MANUAL_REQUIRED`가 되는 규칙은 상태 컬럼(`ai_status`, `match_status`) 확정 후 Step에서 구현한다.
+- 팀원 `.env`에 `LLM_BASE_URL`을 `/v1` 없이 넣어 두었다면 고쳐야 한다.
+
+### 다음
+- 12-17: ⑪ 3-3 장애 복구
+
+## 2026-12-17 · F05-01·F06-01 공고 배치 DB 연결 + 공고·AI 장애 복구 테스트
+
+### 구현
+- DAO 4개와 MyBatis XML: `RecallNoticeDao`, `MatchCandidateDao`, `ItemDao`(`ItemFinder` 구현), `AiCallLogDao`
+- `recallNoticeJob(runDate)`: noticeFetchStep → ruleMatchStep → aiSummaryStep(Chunk 10), `RecallNoticeService`
+- `recall_notice.raw_json`에 I0490 원문을 저장하고, 뒤 Step은 이 원문을 같은 변환(`I0490NoticeMapper.fromRawJson`)으로 다시 읽는다
+- `SummaryResult`에 LLM 입력(`requestJson`)을 추가해 `ai_call_log.request_json`에 남긴다
+- 명세 §10.3·§7.4 갱신(v0.10), RECOVERY_SCENARIOS 자동화 표시
+
+### 결정과 이유
+- **수집과 반영을 한 Tasklet 트랜잭션으로**: ⑥ 스키마에 staging 테이블이 없고 하루 변경분이 수백 건 이내라서다. 받는 도중 실패(RC-11·12)든 저장 도중 실패(RC-14)든 DB에는 아무것도 남지 않고, 재시작하면 처음부터 다시 받는다.
+- **Step 대상은 DB 상태로 정한다**: 규칙 매칭은 `match_status = UNPROCESSED`, 요약은 `ai_status`가 없거나 `AI_FAILED`. Step 사이에 ID 목록을 넘기지 않으니 어디서 멈춰도 다시 돌리면 남은 것만 처리한다.
+- **내용이 바뀐 공고만 갱신**: `ON CONFLICT … DO UPDATE … WHERE content_hash IS DISTINCT FROM` 이라 같은 내용이면 행·`last_changed_at`이 그대로다. 바뀐 공고는 매칭·요약 상태를 되돌려 다시 처리한다.
+- **규칙 매칭이 없는 공고는 `UNPROCESSED`로 둔다**: `NO_MATCH`는 AI 매칭(F06-02)이 판단한다. 그 사이 품목 마스터가 늘면 다음 실행에서 규칙으로 잡힌다.
+- **`ai_status`로 요약 상태를 따로 관리**: `match_status`는 후보 매칭 상태라서다. 실패마다 `ai_retry`를 올리고 3번째면 `MANUAL_REQUIRED`(§7.4에 추가).
+- **완료된 날짜 재실행은 `rerunAt`**: Spring Batch는 완료된 JobInstance를 다시 실행하지 않는다. 실패한 날짜는 `runDate`만으로 실행해 같은 JobInstance로 재시작하게 했다.
+- `ai_call_log.response_json`은 jsonb라, JSON이 아닌 응답(스키마 위반)은 JSON 문자열로 감싸 원문을 남긴다.
+
+### 검증
+- `RecallNoticeJobTest` 10개, 실제 PostgreSQL(Docker, 로컬은 5432가 다른 PostgreSQL이라 5433). I0490·LLM은 가짜 구현, 입력은 실제 응답 fixture 5건
+  - 정상, RC-11·16(INFO-300·ERROR-500·INFO-700 후 같은 JobInstance로 재시작), RC-12, RC-13, RC-14(저장 중 DB 오류 → 전부 롤백 → 재시작 결과가 장애 없는 실행과 같음), RC-15, 내용 변경, RC-21·22, RC-23, RC-26
+- 내용 해시 조건을 일부러 지우면 4개가 실패하는 것을 확인했다
+- 전체 `./gradlew test`(DB 테스트 포함) 통과
+
+### 미해결
+- RC-26의 "회수 등록까지 가능"은 F05-04 후. 지금은 LLM 호출·로그 0과 규칙 후보 생성까지만 확인
+- aiSummaryStep은 LLM 호출이 chunk 트랜잭션 안에 있다(최대 30s × 10건). 공고 수가 적어 지금은 두고, 실제 호출 시간이 길면 chunk를 줄인다
+- 스케줄러(19:30)와 동시 실행 방지는 ⑫(윤수) 스케줄러 구조에 맞춰 붙인다
+
+### 다음
+- 12-18: F06-02 AI 후보 매칭
