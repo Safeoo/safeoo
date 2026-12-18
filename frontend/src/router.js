@@ -3,6 +3,7 @@ import { MENU, checkAccess } from './auth/roles.js'
 import { session, loadSession } from './auth/session.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
+import InventoryExpiryView from './views/InventoryExpiryView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 import ForbiddenView from './views/ForbiddenView.vue'
 import NotFoundView from './views/NotFoundView.vue'
@@ -10,6 +11,7 @@ import NotFoundView from './views/NotFoundView.vue'
 // 각 화면 담당자는 PlaceholderView 자리를 자기 화면 컴포넌트로 바꾼다. 경로·권한(meta.roles)은 roles.js의 MENU에서 온다.
 const screens = {
   '/dashboard': DashboardView,
+  '/inventory/expiring': InventoryExpiryView,
 }
 
 const menuRoutes = MENU.map((m) => ({
