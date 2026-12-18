@@ -295,6 +295,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 - 원재료 경로: 공고 제조업체 = 자사 원재료 공급사이고 제품명이 원재료와 유사하면 원재료 후보 → 정추적으로 완제품 LOT 산출.
 - AI는 읽기 전용 Tool만 사용하며, 회수 확정·차단 실행·상태 변경 Tool은 제공하지 않는다. 수량 계산·LOT 관계는 백엔드 SQL 결과만 사용.
 - 공고 상태(`match_status`): `UNPROCESSED` → `RULE_MATCHED` | `AI_CANDIDATES` | `NO_MATCH` | `AI_FAILED`(재시도 3회 후 `MANUAL_REQUIRED`).
+- 공고 요약 상태(`ai_status`, F06-01): 없음(대기) → `SUCCESS` | `AI_FAILED`(`ai_retry` +1, 다음 실행에서 다시 요약) → 3번째 실패면 `MANUAL_REQUIRED`(더는 LLM을 부르지 않음). 공고 내용이 바뀌면(해시 변경) 요약·매칭 상태를 처음으로 되돌린다.
 - 후보 상태: `PENDING` → `ACCEPTED` | `REJECTED` (사람만 전이).
 - 회수 건 상태: `REGISTERED` → `IN_PROGRESS` → `COMPLETED`; `REGISTERED`/`IN_PROGRESS` → `CANCELLED`.
 - 차단 요청 상태: `REQUESTED` → `SENT` → `ACKED` | `FAILED`(→ 재전송 시 `SENT`).
@@ -774,7 +775,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 | `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer(chunk 하나 = 한 트랜잭션, 판정 후 INSERT): ① 같은 거래 ID의 기존 거래를 조회해 `content_hash` 비교, 같으면 중복(`dup_rows`+1), 다르면 `TXN_CONFLICT` 격리(chunk 안 중복 ID 포함) ② 관련 `(site_id, lot_id)` 잔량을 `FOR UPDATE`로 조회하고 파일 줄 순서대로 누적, 음수가 되는 행은 `NEGATIVE_STOCK` 격리하고 누적에서 제외 ③ 통과한 행만 `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING` ④ 돌려받은 행만 `(site_id, lot_id)`별 합산해 balance UPSERT(`ON CONFLICT … DO UPDATE`)·genealogy·transfer 갱신. 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
 | | | finalizeStep | Tasklet | 집계 카운트, 상태 확정, archive 이동 |
 | `reconciliationJob` | runAt | transferMatchStep → freshnessStep | Tasklet | 재실행 안전(상태 재계산) |
-| `recallNoticeJob` | runDate | fetchStep(Tasklet, 페이지 루프, 원문 staging) → upsertStep(Chunk) → ruleMatchStep → aiSummaryStep(Chunk 10, fault-tolerant, skip 시 AI_FAILED) → aiMatchStep → pdfReportStep | 혼합 | Step 간 전달은 ExecutionContext promotion(신규·변경 공고 ID 목록, 수집 건수). `report` UNIQUE(type,date)로 PDF 재생성 시 덮어쓰기 |
+| `recallNoticeJob` | runDate (완료된 날짜 재실행 시 `rerunAt` 추가) | noticeFetchStep(Tasklet: 페이지 루프로 전부 받은 뒤 `ON CONFLICT (rtrvldsuse_seq)` upsert, 한 트랜잭션) → ruleMatchStep(Tasklet, `UNPROCESSED` 대상) → aiSummaryStep(Chunk 10, 대상 `ai_status` 없음·`AI_FAILED`, 실패는 예외 없이 `AI_FAILED`) → aiMatchStep → pdfReportStep | 혼합 | 각 Step이 대상을 DB 상태(`match_status`, `ai_status`)로 정하므로 Step 간 전달 값이 없고, 어느 Step에서 멈춰도 재시작하면 남은 것만 처리한다. 하루 변경분이 수백 건 이내라 staging 테이블 없이 수집·반영을 한 트랜잭션으로 묶는다. `report` UNIQUE(type,date)로 PDF 재생성 시 덮어쓰기 |
 | `blockAckJob` (SHOULD) | runAt | ackStep | Tasklet | request_id 멱등 |
 
 스케줄(`application.yml`, 프로파일별): `ingest.cron` 데모 `0 */1 * * * *` / 운영 가정 `0 */10 * * * *`; `recall.cron` `0 30 19 * * *`; 동일 Job 동시 실행 방지(실행 중이면 건너뜀).
@@ -1218,3 +1219,4 @@ WHERE NOT EXISTS (
 | v0.8 | 2026-12-14 | §10.7 외부 연동 설정(I0490·LLM 설정 키, 재시도·타임아웃 정책, 코드 경계) 추가, §8.5 URL을 https로 변경. Spring AI 2.0.x(Boot 4.1 호환)와 2.0 설정 키(`chat.model`·`chat.temperature`) 반영 |
 | v0.9 | 2026-12-16 | F06-01: §10.7 LLM 설정을 실호출로 확정(Spring AI 2.0.3, `base-url`에 `/v1` 포함, 재시도는 `spring.ai.openai.max-retries=0`, 타임아웃 `spring.ai.openai.timeout`), §10.4 프롬프트 위치를 `backend/src/main/resources/prompts/`로 변경 |
 | v0.9.1 | 2026-12-17 | #15 리뷰 반영: §10.4 `ai_summary` 저장 구조(AI-SUM 응답 그대로)와 `keyIdentifiers` 필수 값 검증 명시 |
+| v0.10 | 2026-12-17 | F05-01·F06-01 DB 연결: §10.3 `recallNoticeJob` Step 구성을 구현대로 갱신(수집·반영 한 Tasklet, Step 대상은 DB 상태), §7.4 `ai_status` 전이 추가 |
