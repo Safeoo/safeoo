@@ -261,3 +261,33 @@
 ### 다음
 - ⑦ PR (검수 예원·찬솔)
 - ⑨ 3-1 기본 Batch 적재
+
+## 2026-12-17 · ⑧ 공통 UI + F08 인증·권한
+
+### 구현
+- 로그인(F08-01): Spring Security 세션 + CSRF 쿠키. `GET /api/auth/csrf`(204, no-store), `POST /api/auth/login·logout`, `GET /api/auth/me`. 로그인 때 세션 ID를 바꾸고 CSRF 토큰도 새로 받게 한다
+- 권한(F08-02): `config/ApiAccessRules`에 §10.2 표의 역할을 그대로 옮겼다. 표에 없는 `/api/**`는 관리자도 403. 화면 경로·정적 파일은 열어 둔다
+- 오류: 401 `AUTH_REQUIRED`, 403 `FORBIDDEN`·`CSRF_INVALID`를 §10.1 형식(`code·message·details·traceId`)으로. 로그인 실패는 `LOGIN_FAILED`(401)를 새로 두고 명세 §10.1에 추가
+- 데모 계정: `DemoUserSeeder`가 앱 시작 때 `inventory`·`quality`·`admin`을 `DEMO_USER_PASSWORD`로 만든다(BCrypt). 비어 있으면 건너뛰고, 있는 계정은 건드리지 않는다
+- 화면: `frontend/`에 Vue 3 + Vite. 공통 API 클라이언트(`src/api/client.js`), 역할별 메뉴·카드·화면 권한(`src/auth/roles.js`), 라우터 가드, 로그인·대시보드 틀·접근 제한·404, 나머지 메뉴는 "준비 중" 자리. 빌드 결과를 Spring이 정적으로 제공하고(`SpaWebConfig`), 화면 경로는 `index.html`로 돌린다
+- 명세: 프론트를 Vue 3로 변경(DEC-005, §9, §11). AGENTS §5에 API·화면 등록 규칙, §7에 화면 실행 방법
+
+### 결정과 이유
+- 데모 비밀번호를 seed SQL이 아니라 환경변수로 받는다: 비밀번호 해시를 커밋하지 않고, Flyway 번호를 쓰지 않는다
+- 모르는 API는 막는다(deny by default): 권한 등록을 빠뜨리면 바로 403이 나서 드러난다. 대신 새 API마다 `ApiAccessRules`·`ApiAccessRulesTest`에 한 줄씩 추가해야 한다
+- CSRF 핸들러는 XOR 없는 `CsrfTokenRequestAttributeHandler`: 화면이 쿠키 값을 그대로 헤더에 싣는 명세 방식과 맞춘다
+- 프론트는 한 저장소, 한 배포: API 호출을 `client.js` 한 곳에 모으고 서버 템플릿을 쓰지 않아 나중에 저장소를 떼어 내도 BASE만 바꾸면 된다
+- CSRF_INVALID에서 요청을 자동으로 다시 보내지 않는다(§10.1: 토큰 재발급 후 재실행 안내). 세션까지 끊겼으면 로그인 화면으로
+
+### 검증
+- `./gradlew test --rerun-tasks`: 209개 통과(DB 테스트 포함). 권한 매트릭스는 §10.2 표 전 항목을 역할 3개로 확인
+- `npm test` 21개 통과, `npm run build` 성공
+- 실제 앱(bootRun)에 임시 비밀번호로 세 역할 로그인: `/me` 역할 일치, 남의 역할 API 403, 내 역할 API는 통과(아직 컨트롤러가 없어 404), 로그아웃 후 `/me` 401, 틀린 비밀번호 `LOGIN_FAILED`, CSRF 없이 로그인 `CSRF_INVALID`, 화면 경로 `/inventory`는 `index.html`, 없는 정적 파일은 404. 로그에 비밀번호 없음. 확인 뒤 임시 계정은 지웠다
+
+### 미해결
+- `dev`에서 `bootRun`이 I0490 설정에서 실패한다: `I0490Properties`의 기본값 `../fixtures/i0490/responses.json`을 `Path`로 바꾸다 오류(테스트는 통과, 실제 서버 시작만 실패). 이 브랜치와 무관하며 찬솔에게 전달. 확인할 때는 `SAFEOO_I0490_FIXTUREPATH`에 절대 경로를 주어 우회했다
+- spring-security-test의 `csrf()` 도우미는 토큰 저장소를 테스트용으로 바꿔 실제 쿠키 발급을 가린다. 인증 테스트는 화면과 같이 `/api/auth/csrf`로 받은 값을 쓴다
+- 프론트 테스트 DOM은 happy-dom(jsdom 29가 vitest 5에서 테스트를 모으지 못함)
+
+### 다음
+- ⑧ PR (검수 예원·찬솔), ⑨ PR #17 검수 반영
