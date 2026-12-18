@@ -295,6 +295,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 - 원재료 경로: 공고 제조업체 = 자사 원재료 공급사이고 제품명이 원재료와 유사하면 원재료 후보 → 정추적으로 완제품 LOT 산출.
 - AI는 읽기 전용 Tool만 사용하며, 회수 확정·차단 실행·상태 변경 Tool은 제공하지 않는다. 수량 계산·LOT 관계는 백엔드 SQL 결과만 사용.
 - 공고 상태(`match_status`): `UNPROCESSED` → `RULE_MATCHED` | `AI_CANDIDATES` | `NO_MATCH` | `AI_FAILED`(재시도 3회 후 `MANUAL_REQUIRED`).
+- 공고 요약 상태(`ai_status`, F06-01): 없음(대기) → `SUCCESS` | `AI_FAILED`(`ai_retry` +1, 다음 실행에서 다시 요약) → 3번째 실패면 `MANUAL_REQUIRED`(더는 LLM을 부르지 않음). 공고 내용이 바뀌면(해시 변경) 요약·매칭 상태를 처음으로 되돌린다.
 - 후보 상태: `PENDING` → `ACCEPTED` | `REJECTED` (사람만 전이).
 - 회수 건 상태: `REGISTERED` → `IN_PROGRESS` → `COMPLETED`; `REGISTERED`/`IN_PROGRESS` → `CANCELLED`.
 - 차단 요청 상태: `REQUESTED` → `SENT` → `ACKED` | `FAILED`(→ 재전송 시 `SENT`).
@@ -774,7 +775,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 | `transactionIngestJob` | fileId | loadStep | Chunk(1000): FlatFileItemReader → ValidateProcessor → TxnWriter | chunk 단위 커밋. Writer(chunk 하나 = 한 트랜잭션, 판정 후 INSERT): ① 같은 거래 ID의 기존 거래를 조회해 `content_hash` 비교, 같으면 중복(`dup_rows`+1), 다르면 `TXN_CONFLICT` 격리(chunk 안 중복 ID 포함) ② 관련 `(site_id, lot_id)` 잔량을 `FOR UPDATE`로 조회하고 파일 줄 순서대로 누적, 음수가 되는 행은 `NEGATIVE_STOCK` 격리하고 누적에서 제외 ③ 통과한 행만 `INSERT … ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING` ④ 돌려받은 행만 `(site_id, lot_id)`별 합산해 balance UPSERT(`ON CONFLICT … DO UPDATE`)·genealogy·transfer 갱신. 검증 오류는 Skip + SkipListener로 `ingest_error`. 재시작 시 Reader 위치 복원, 멱등키로 이중 반영 방지 |
 | | | finalizeStep | Tasklet | 집계 카운트, 상태 확정, archive 이동 |
 | `reconciliationJob` | runAt | transferMatchStep → freshnessStep | Tasklet | 재실행 안전(상태 재계산) |
-| `recallNoticeJob` | runDate | fetchStep(Tasklet, 페이지 루프, 원문 staging) → upsertStep(Chunk) → ruleMatchStep → aiSummaryStep(Chunk 10, fault-tolerant, skip 시 AI_FAILED) → aiMatchStep → pdfReportStep | 혼합 | Step 간 전달은 ExecutionContext promotion(신규·변경 공고 ID 목록, 수집 건수). `report` UNIQUE(type,date)로 PDF 재생성 시 덮어쓰기 |
+| `recallNoticeJob` | runDate (완료된 날짜 재실행 시 `rerunAt` 추가) | noticeFetchStep(Tasklet: 페이지 루프로 전부 받은 뒤 `ON CONFLICT (rtrvldsuse_seq)` upsert, 한 트랜잭션) → ruleMatchStep(Tasklet, `UNPROCESSED` 대상) → aiSummaryStep(Chunk 10, 대상 `ai_status` 없음·`AI_FAILED`, 실패는 예외 없이 `AI_FAILED`) → aiMatchStep → pdfReportStep | 혼합 | 각 Step이 대상을 DB 상태(`match_status`, `ai_status`)로 정하므로 Step 간 전달 값이 없고, 어느 Step에서 멈춰도 재시작하면 남은 것만 처리한다. 하루 변경분이 수백 건 이내라 staging 테이블 없이 수집·반영을 한 트랜잭션으로 묶는다. `report` UNIQUE(type,date)로 PDF 재생성 시 덮어쓰기 |
 | `blockAckJob` (SHOULD) | runAt | ackStep | Tasklet | request_id 멱등 |
 
 스케줄(`application.yml`, 프로파일별): `ingest.cron` 데모 `0 */1 * * * *` / 운영 가정 `0 */10 * * * *`; `recall.cron` `0 30 19 * * *`; 동일 Job 동시 실행 방지(실행 중이면 건너뜀).
@@ -790,11 +791,12 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 - 공통: temperature 0~0.2, 타임아웃 30s, 응답 JSON 스키마 검증(BeanOutputConverter), 모든 호출 `ai_call_log` 기록, 비활성 플래그 `safeoo.ai.enabled=false` 시 수동 경로만.
 - 모델·제공자(③ 확인, 2026-12-11): SSAFY GMS(OpenAI 호환 게이트웨이). base-url `https://gms.ssafy.io/gmsapi/api.openai.com/v1`, 키는 팀원 개인 GMS 키를 `.env`로 주입. 기본 모델 `gpt-4.1-mini`(대체 `gpt-4o-mini`). 확인한 기능: Chat Completions, `response_format: json_schema`(strict), Tool Calling(`tools`/`tool_calls`).
 - 측정(③ 스모크, gpt-4.1-mini, 실제 공고 5건): AI-SUM 스키마 통과 5/5, 지연 2.7~3.2s, 1건당 입력 약 470·출력 약 100 토큰. Tool Calling 1회 1.4s. 결과: `docs/ai/eval/2026-12-11_ai-sum_v0_smoke.json`.
-- 프롬프트·스키마: `docs/ai/prompts/ai-sum_v0.st`·`ai-sum_v1.st`(현행)·`ai-match_v0.st`, `docs/ai/schemas/*.schema.json`. ⑤ 환경 구축 후 `src/main/resources/prompts/`로 옮긴다.
+- 프롬프트·스키마: 앱이 쓰는 현행 버전은 `backend/src/main/resources/prompts/`(`ai-sum_v1.st`, `ai-sum_v1.schema.json`). 이전 버전과 아직 코드에 없는 것은 `docs/ai/prompts/`(`ai-sum_v0.st`, `ai-match_v0.st`)와 `docs/ai/schemas/`. 새 버전은 `prompts/`에 파일을 추가하고 이전 버전은 지우지 않는다.
 - 프롬프트 버전별 결과(§12.4 기록):
   - v0 → v1 변경: 요약에서 날짜 제외. v0에서는 소비기한을 "~까지 회수된다"로 잘못 서술한 사례가 1건 있었다. 위해 유형에 `영업·신고 위반`을 추가하고 유형별 정의를 넣었다. 등급이 없거나 `자율회수`일 때 규칙을 정했다.
   - v1 평가(gpt-4.1-mini, 실제 공고 40건): 25건은 최신 공고, 8건은 영업·신고 위반 공고, 7건은 등급이 비었거나 `자율회수`인 공고다. 결과는 스키마 통과 40/40, 호출 실패 0, 요약 내 날짜 0건, 등급-심각도 불일치 0건, 지연 평균 2.61s·p95 3.72s·최대 4.55s. 결과 파일은 `docs/ai/eval/2026-12-11_ai-sum_v1_eval40.json`.
   - 남은 개선점: 문장 끝이 "~된다"와 "~됩니다"로 섞인다.
+- 저장(`recall_notice.ai_summary`, jsonb): 서버 검증을 통과한 AI-SUM 응답을 위 출력 JSON 구조 그대로 저장한다(라벨은 한글 값, `keyIdentifiers` 중첩 유지). 코드의 `NoticeSummary`는 이 JSON을 읽어 쓰는 형태이고 저장 구조가 아니다. 어떤 프롬프트 버전으로 만든 요약인지는 같은 공고의 `ai_call_log.prompt_version`으로 확인한다. `keyIdentifiers.productName`·`manufacturer`는 빈 문자열은 허용하고 누락·null은 거부한다.
 - `keyIdentifiers.mfgDate`·`expiry`는 원문 문자열이며 날짜가 아니다. LOT 선택(F05-05)에는 AI 값이 아니라 §8.5 변환 클래스의 파싱 결과를 쓴다.
 
 ### 10.5 PDF 계약
@@ -804,12 +806,12 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 ### 10.6 AI 증빙 위치 (R-10, R-11)
 `src/main/resources/prompts/` (런타임 프롬프트), `simulator/prompts/` (데이터 생성 프롬프트), `ai_call_log` 샘플 export, `docs/evidence/` (캡처). API 키는 어디에도 포함하지 않는다.
 
-### 10.7 외부 연동 설정 (I0490·LLM) – `설계 결정`(2026-12-14), 앱 동작 `검증 필요`(⑤ 이후)
+### 10.7 외부 연동 설정 (I0490·LLM) – `설계 결정`(2026-12-14), LLM 설정 `확정(실호출)`(2026-12-16, Spring AI 2.0.3·GMS)
 
-⑤ 환경 구축(PR #9)에는 들어가지 않았다. 아래 의존성과 설정은 I0490·AI를 처음 구현하는 PR(F05-01, F06-01)에서 넣는다. 값은 `.env` → 환경변수 → `application.yml` 순서로 주입하고, 키 값은 yml에 쓰지 않는다.
+I0490 설정은 F05-01, LLM 설정은 F06-01 PR에서 넣었다. 값은 `.env` → 환경변수 → `application.yml` 순서로 주입하고, 키 값은 yml에 쓰지 않는다.
 
 **의존성**
-- Spring AI BOM + `spring-ai-starter-model-openai` (OpenAI 호환 API → SSAFY GMS). **Spring AI 2.0.x**를 쓴다. 2.0.x가 Spring Boot 4.0·4.1을 지원하고(⑤에서 Boot 4.1 확정), 2.1은 Boot 4.2 기준이라 맞지 않는다. Gradle: `implementation platform('org.springframework.ai:spring-ai-bom:2.0.x')`, 버전은 처음 추가하는 PR에서 그때의 2.0 최신 GA로 고정한다(2026-12 기준 2.0.2).
+- Spring AI BOM + `spring-ai-starter-model-openai` (OpenAI 호환 API → SSAFY GMS). **Spring AI 2.0.x**를 쓴다. 2.0.x가 Spring Boot 4.0·4.1을 지원하고(⑤에서 Boot 4.1 확정), 2.1은 Boot 4.2 기준이라 맞지 않는다. Gradle: `implementation platform('org.springframework.ai:spring-ai-bom:2.0.x')`, F06-01에서 **2.0.3**으로 고정했다.
   - 2.0은 1.x와 API가 일부 다르다(설정 키의 `.options` 제거, Tool Calling의 `internalToolExecutionEnabled`·`toolNames()` 삭제, 옵션 객체 불변). 1.x 예제를 그대로 쓰지 않는다.
 - HTTP 클라이언트는 Spring `RestClient`(Boot 기본)를 쓴다. I0490 전용 라이브러리는 추가하지 않는다.
 - 테스트: `spring-test`의 `MockRestServiceServer`로 I0490 HTTP를 대신한다. WireMock 등 추가 의존성은 쓰지 않는다.
@@ -822,19 +824,20 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 | - | `safeoo.i0490.base-url` | `https://openapi.foodsafetykorea.go.kr/api` |
 | - | `safeoo.i0490.page-size` | `1000` (§8.5 최대값) |
 | - | `safeoo.i0490.connect-timeout` / `read-timeout` | `5s` / `30s` |
-| `LLM_API_KEY` | `spring.ai.openai.api-key` | 필수(`safeoo.ai.enabled=true`일 때) |
-| `LLM_BASE_URL` | `spring.ai.openai.base-url` | `https://gms.ssafy.io/gmsapi/api.openai.com` (**`/v1` 없이**. Spring AI 1.x는 `/v1/chat/completions`를 붙였다. 2.0은 내부에서 공식 `openai-java` SDK를 쓰므로 첫 실호출 때 `/v1` 포함 여부를 다시 확인한다) |
+| `LLM_API_KEY` | `spring.ai.openai.api-key` | 필수(`safeoo.ai.enabled=true`일 때). yml 기본값이 `""`라 키가 없어도 앱은 뜨고, 호출이 `AI_FAILED`가 된다. 설정 자체가 없으면 OpenAI 자동 설정이 시작 때 실패한다 |
+| `LLM_BASE_URL` | `spring.ai.openai.base-url` | `https://gms.ssafy.io/gmsapi/api.openai.com/v1` (**`/v1` 포함**. 2.0은 공식 `openai-java` SDK를 써서 `/chat/completions`만 붙인다. `/v1`을 빼면 404. 1.x와 반대다) |
 | `LLM_MODEL` | `spring.ai.openai.chat.model` | `gpt-4.1-mini` (2.0에서 `chat.options.model`은 deprecated) |
 | - | `spring.ai.openai.chat.temperature` | `0`. 2.0부터 기본 temperature가 없으므로 반드시 지정한다 |
-| - | `spring.ai.retry.max-attempts` | `1` (아래 재시도 정책 참고. 2.0에서 키가 그대로인지 처음 추가할 때 확인한다) |
+| - | `spring.ai.openai.max-retries` | `0` (아래 재시도 정책 참고. 기본값 3) |
+| - | `spring.ai.openai.timeout` | `30s` (§10.4) |
 | `SAFEOO_AI_ENABLED` | `safeoo.ai.enabled` | `true`. `false`면 AI 꺼짐 구현으로 수동 경로만 쓴다(CONVENTIONS §2.5) |
 
 **재시도·타임아웃 정책 (장애 복구 축)**
-- **재시도는 한 곳에서만 한다.** Spring AI 자체 재시도의 기본값은 최대 10회와 지수 백오프다. 이대로 두면 공고 1건에 수 분이 걸리고, 그 위에 Step 재시도(F06-01 최대 3회)까지 겹친다. 그래서 `spring.ai.retry.max-attempts=1`로 끄고, 재시도는 명세가 정한 단위에서만 한다.
+- **재시도는 한 곳에서만 한다.** Spring AI 자체 재시도의 기본값은 최대 10회와 지수 백오프다. 이대로 두면 공고 1건에 수 분이 걸리고, 그 위에 Step 재시도(F06-01 최대 3회)까지 겹친다. 그래서 Spring AI 재시도를 끄고, 재시도는 명세가 정한 단위에서만 한다. 2.0에서는 SDK의 `spring.ai.openai.max-retries`(기본 3)가 재시도를 맡으므로 이 값을 `0`으로 둔다. `spring.ai.retry.*`는 2.0 OpenAI 스타터에 재시도 모듈이 없어 적용되지 않는다.
   - AI-SUM: 1건 실패 시 `AI_FAILED`로 기록하고 다음 실행에서 다시 시도한다. 3회 실패하면 `MANUAL_REQUIRED`가 된다(§7.4).
   - AI-MATCH: 서버 검증 실패 시 1회 재요청하고, 그래도 실패하면 `AI_FAILED`가 된다(§10.4).
   - I0490: 페이지 요청 실패 시 fetchStep을 실패시킨다. 같은 `runDate`로 재시작한다(`docs/RECOVERY_SCENARIOS.md` RC-11·RC-12).
-- LLM 타임아웃은 30s다(§10.4). HTTP read timeout으로 건다.
+- LLM 타임아웃은 30s다(§10.4). `spring.ai.openai.timeout`으로 건다.
 - 로그·`ai_call_log`·예외 메시지에 I0490 URL을 남길 때는 `{keyId}` 경로 조각을 `***`로 가린다(NFR-SEC-01, F06-06).
 
 **코드 경계 (CONVENTIONS §2.4·§2.5)**
@@ -1214,3 +1217,6 @@ WHERE NOT EXISTS (
 | v0.6 | 2026-12-14 | 팀원 표기를 A/B/C에서 이름으로 변경(윤수·예원·찬솔), DEC-017 확정, §14.2-4 갱신 |
 | v0.7 | 2026-12-14 | ⑤ 사전 결정: DB를 MySQL 8.4에서 PostgreSQL 18로 변경 제안(DEC-019). DEC-005·DEC-006, §10.3 Writer(`ON CONFLICT … RETURNING`), §11 기술 선택·구성도, 성능 측정 환경, 기준 시각의 DB 자료형 갱신. §8.3 DDL은 ④(예원)에서 변환 |
 | v0.8 | 2026-12-14 | §10.7 외부 연동 설정(I0490·LLM 설정 키, 재시도·타임아웃 정책, 코드 경계) 추가, §8.5 URL을 https로 변경. Spring AI 2.0.x(Boot 4.1 호환)와 2.0 설정 키(`chat.model`·`chat.temperature`) 반영 |
+| v0.9 | 2026-12-16 | F06-01: §10.7 LLM 설정을 실호출로 확정(Spring AI 2.0.3, `base-url`에 `/v1` 포함, 재시도는 `spring.ai.openai.max-retries=0`, 타임아웃 `spring.ai.openai.timeout`), §10.4 프롬프트 위치를 `backend/src/main/resources/prompts/`로 변경 |
+| v0.9.1 | 2026-12-17 | #15 리뷰 반영: §10.4 `ai_summary` 저장 구조(AI-SUM 응답 그대로)와 `keyIdentifiers` 필수 값 검증 명시 |
+| v0.10 | 2026-12-17 | F05-01·F06-01 DB 연결: §10.3 `recallNoticeJob` Step 구성을 구현대로 갱신(수집·반영 한 Tasklet, Step 대상은 DB 상태), §7.4 `ai_status` 전이 추가 |

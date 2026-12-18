@@ -80,7 +80,7 @@ safeoo/
 │   ├── tasks/               담당별 현재 작업
 │   └── logs/                담당별 개발 기록
 ├── backend/                 Spring Boot 애플리케이션
-├── simulator/               가상 사업장 데이터 생성기 (예정)
+├── simulator/               가상 사업장 데이터 생성기 (마스터 생성, 거래 생성은 예정)
 ├── docker/                  PostgreSQL 초기화 스크립트(앱 계정)
 └── docker-compose.yml       PostgreSQL
 ```
