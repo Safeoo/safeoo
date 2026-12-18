@@ -210,3 +210,37 @@
 
 ### 다음
 - 12-18: F06-02 AI 후보 매칭
+
+## 2026-12-18 · F06-02 AI 후보 매칭 (Tool Calling)
+
+### 구현
+- Tool: `ItemSearchTool`(`searchProducts`, `searchMaterials`), `PurchaseHistoryTool`(`getPurchaseHistory`). 읽기 전용, `ItemSearchService` → `ItemDao`
+- `ItemDao`: 이름 부분 일치 + pg_trgm 유사도 검색, 원재료 입고 이력, 코드 → ID
+- `NoticeMatcher` → `SpringAiNoticeMatcher`(프롬프트·스키마 `ai-match_v1`) / `DisabledNoticeMatcher`, `MatchResult`, `AiMatchMapper`
+- aiMatchStep(Chunk 1)을 aiSummaryStep 뒤에 연결. AI 후보는 `method=AI`, `PENDING`, confidence·근거와 함께 저장
+- `ai_call_log`에 `tool_calls` 기록. `prompt_id`·`prompt_version` 분리
+- 명세 §10.3·§10.4 (v0.11), RECOVERY_SCENARIOS RC-24 자동화 표시
+- #15 merge, #21 base를 dev로 변경
+
+### 결정과 이유
+- **Tool을 호출마다 새로 만든다**: 그 호출에서 Tool이 돌려준 품목 코드만 후보로 인정하려면 호출 단위로 모아야 한다. Bean으로 두면 동시 호출에서 섞인다.
+- **검증 실패만 1번 재요청**: 환각 itemCode 등은 오류 내용을 붙여 다시 묻는다. 타임아웃·HTTP 오류는 다시 물어도 같을 가능성이 커서 다음 실행에 맡긴다.
+- **매칭 실패 횟수는 `ai_call_log`로 센다**: `ai_retry`는 요약용이고 매칭용 칼럼이 없다. 마이그레이션을 추가하는 대신 공고가 마지막으로 바뀐 뒤의 `FAILED` 로그 수를 쓴다. 공고가 바뀌면 자연히 0부터 다시 센다.
+- **strict 스키마에서 범위·개수 제약을 뺐다**: strict 모드가 받지 않는 키워드가 있을 수 있어서, `confidence` 0~1과 최대 5개는 서버에서만 본다.
+- **Chunk 1**: Tool 호출이 여러 번 오가 공고 1건에 6~12초. 커밋 단위를 작게 해 DB 연결을 오래 잡지 않게 했다(어제 #21 리뷰에서 윤수가 짚은 부분).
+
+### 찾은 문제
+- `ai_call_log.prompt_version`이 `VARCHAR(10)`인데 `ai-match_v1`은 11자라 INSERT가 실패했다. 통합 테스트에서 잡았다. 프롬프트 이름은 `prompt_id`로, 버전은 `v1`만 넣게 바꿨다(요약도 같이).
+
+### 검증
+- 전체 `./gradlew test` 105개 통과(실제 PostgreSQL)
+- `SpringAiNoticeMatcherTest`: 실제 Spring AI OpenAI 클라이언트 → 가짜 OpenAI 서버(`HttpServer`) → Tool 실행(DB) 전체 경로. tool_calls → Tool 결과가 다음 요청에 실림, 환각 시 재요청 후 실패, 재요청 성공, HTTP 500
+- `RecallNoticeJobTest`에 3개 추가: 규칙 미매칭 공고만 AI 매칭, RC-24(실패 → 3번째 `MANUAL_REQUIRED` → 더 안 부름), 공고 변경 시 실패 횟수 초기화
+- 실제 GMS 1회(공고 2건, 임시 테스트, 커밋 안 함): 갈비 공고는 Tool 2번으로 후보 1개(12.0s), 요거트 공고는 검색 3번 후 후보 없음과 이유(6.2s). Tool Calling + strict json_schema 같이 동작
+
+### 미해결
+- 원재료 경로(공고 제조업체 = 자사 공급사)는 테스트용 공급사 데이터로 실호출 확인을 아직 못 했다. 시뮬레이터 마스터가 들어오면 다시 본다
+- 수동 검색(F06-05)은 `ItemSearchService`를 그대로 쓸 예정
+
+### 다음
+- 12-21: 공고 목록·상세, 후보 검토·수동 검색 화면
