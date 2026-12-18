@@ -83,6 +83,7 @@ describe('재고 변동 이력', () => {
     await mount('', 'ADMIN')
     expect(host.textContent).toContain('이동 불일치')
     expect(host.textContent).not.toContain('재고 변동 이력')
-    expect(api).not.toHaveBeenCalled()
+    expect(api).toHaveBeenCalledOnce()
+    expect(api.mock.lastCall[0]).toMatch(/^\/api\/transfers\?/)
   })
 })
