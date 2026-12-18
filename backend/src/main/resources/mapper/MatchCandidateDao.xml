@@ -7,4 +7,10 @@
         VALUES (#{noticeId}, #{itemId}, #{method}, #{evidence}, 'PENDING')
         ON CONFLICT (notice_id, item_id) DO NOTHING
     </insert>
+
+    <insert id="insertAiIfAbsent">
+        INSERT INTO match_candidate (notice_id, item_id, method, confidence, evidence, status)
+        VALUES (#{noticeId}, #{itemId}, 'AI', #{confidence}, #{evidence}, 'PENDING')
+        ON CONFLICT (notice_id, item_id) DO NOTHING
+    </insert>
 </mapper>
