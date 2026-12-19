@@ -376,3 +376,23 @@
 ### 검증
 - 고치기 전 `IngestPropertiesTest` 2개 실패 → 고친 뒤 전체 136개 통과(별도 임시 DB)
 - 실제 앱을 기본 데이터 경로로 시작해 health `UP` 확인. `I0490Properties`의 같은 문제는 #25 전이라 fixture 경로를 절대 경로로 줘서 우회
+
+## 2026-12-19 · F07-02 배치 실행 이력·오류 화면
+
+### 구현
+- API(관리자): `GET /api/ops/jobs`·`/jobs/{executionId}`·`/files`·`/files/{fileId}`·`/errors`. Batch 메타 테이블과 `ingest_file`·`ingest_error`를 읽기만 한다
+- 화면 SCR-10(`OpsView.vue`): Job 이력 → 파일 상태 → 오류 행. 탭·필터·페이지는 주소에 둔다
+- 처리량(rows/s) = 읽은 행 수 ÷ Job 실행 시간(NFR-PERF-01과 같은 기준). 실행 중이면 비운다
+
+### 결정과 이유
+- `FailureCauseListener`: 실패한 Job의 종료 메시지를 가장 안쪽 원인으로 바꿔 저장한다. Batch는 스택 트레이스를 2,500자까지만 저장해 DB 오류가 잘리고 "Unable to process chunk"만 남았다
+- 실행과 파일은 Job 파라미터 `fileId`로 잇는다. `ingest_file.job_execution_id`에는 마지막 실행만 남아 재시작 전 실패 실행에서 파일을 찾을 수 없다
+- 실행의 오류 수는 파일의 `error_rows`를 쓴다. Writer가 격리한 행(미등록 LOT)은 Batch skip 수에 들어가지 않는다
+- `ApiAccessRulesTest`는 컨트롤러를 띄우지 않는다. 전부 띄우면 새 컨트롤러가 생길 때마다 서비스 빈이 없어 깨진다
+
+### 검증
+- `./gradlew test` 전체 307개(별도 임시 DB), `npm test` 26개 통과
+- 실제 앱에 관리자로 로그인해 Job 이력·단계·파일·오류 행 화면 확인, 로그인하지 않으면 401
+
+### 미해결
+- 수동 실행·재처리 버튼은 F07-03. 공고 수집 Job(`recallNoticeJob`, 찬솔)에는 `FailureCauseListener`를 붙이지 않았다
