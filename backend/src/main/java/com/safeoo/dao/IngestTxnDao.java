@@ -54,6 +54,9 @@ public interface IngestTxnDao {
     /** {@code ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING}: 새로 들어간 행만 돌려준다 */
     List<InsertedTxn> insertTxns(@Param("txns") List<TxnInsert> txns);
 
+    /** 경로·LOT가 같고 해당 방향이 비어 있는 이동 건만 갱신한다. */
+    int recordTransferLeg(TxnInsert txn);
+
     /** 호출 전에 (site_id, lot_id)별로 합산해야 한다. 한 문장이 같은 행을 두 번 바꾸면 PostgreSQL이 오류를 낸다 */
     void upsertBalances(@Param("deltas") List<BalanceDelta> deltas);
 }

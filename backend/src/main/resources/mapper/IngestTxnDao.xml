@@ -78,6 +78,28 @@
         RETURNING txn_id, site_id, lot_id, qty_delta
     </select>
 
+    <insert id="recordTransferLeg">
+        INSERT INTO transfer (shipment_no, from_site_id, to_site_id, lot_id, qty_out, qty_in, out_at, in_at, status)
+        SELECT #{refNo}, #{siteId}, peer.site_id, #{lotId}, -#{qtyDelta}, NULL, #{occurredAt}, NULL, 'IN_TRANSIT'
+        FROM site peer WHERE peer.site_code = #{counterpartyCode} AND #{txnType} = 'TRANSFER_OUT'
+        UNION ALL
+        SELECT #{refNo}, peer.site_id, #{siteId}, #{lotId}, NULL, #{qtyDelta}, NULL, #{occurredAt}, 'IN_BEFORE_OUT'
+        FROM site peer WHERE peer.site_code = #{counterpartyCode} AND #{txnType} = 'TRANSFER_IN'
+        ON CONFLICT (shipment_no) DO UPDATE
+        SET qty_out = COALESCE(transfer.qty_out, EXCLUDED.qty_out),
+            qty_in = COALESCE(transfer.qty_in, EXCLUDED.qty_in),
+            out_at = COALESCE(transfer.out_at, EXCLUDED.out_at),
+            in_at = COALESCE(transfer.in_at, EXCLUDED.in_at),
+            status = CASE WHEN COALESCE(transfer.qty_out, EXCLUDED.qty_out)
+                             = COALESCE(transfer.qty_in, EXCLUDED.qty_in) THEN 'RECEIVED'
+                          ELSE 'MISMATCH' END
+        WHERE transfer.from_site_id = EXCLUDED.from_site_id
+          AND transfer.to_site_id = EXCLUDED.to_site_id
+          AND transfer.lot_id = EXCLUDED.lot_id
+          AND (transfer.qty_out IS NULL OR EXCLUDED.qty_out IS NULL)
+          AND (transfer.qty_in IS NULL OR EXCLUDED.qty_in IS NULL)
+    </insert>
+
     <insert id="upsertBalances">
         INSERT INTO inventory_balance (site_id, lot_id, qty, last_txn_id, updated_at)
         VALUES

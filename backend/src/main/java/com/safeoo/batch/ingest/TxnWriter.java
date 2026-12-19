@@ -27,6 +27,7 @@ import com.safeoo.dao.IngestTxnDao.NewLot;
 import com.safeoo.dao.IngestTxnDao.TxnInsert;
 import com.safeoo.dao.IngestTxnDao.TxnKey;
 import com.safeoo.domain.ingest.RowErrorCode;
+import com.safeoo.domain.ingest.TxnType;
 
 /**
  * 거래 적재 Writer (F02-03, F02-04, PROJECT_SPEC §10.3). chunk 하나가 한 트랜잭션이다.
@@ -90,7 +91,7 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
 
         Map<LotKey, Long> lotIds = resolveLots(items);
 
-        List<TxnInsert> inserts = new ArrayList<>(items.size());
+        Map<ValidTxn, TxnInsert> candidates = new LinkedHashMap<>();
         for (ValidTxn txn : items) {
             Long lotId = lotIds.get(new LotKey(txn.itemId(), txn.lotNo()));
             if (lotId == null) {
@@ -99,9 +100,24 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
                         RowErrorCode.UNKNOWN_CODE.name(), "미등록 LOT: " + txn.lotNo()));
                 continue;
             }
-            inserts.add(txn.toInsert(lotId, fileId));
+            candidates.put(txn, txn.toInsert(lotId, fileId));
         }
 
+        // 이동 번호 순서로 갱신해 서로 다른 사업장이 같은 이동 건들을 동시에 처리해도 잠금 순서를 맞춘다.
+        var transferRows = candidates.keySet().stream()
+                .filter(row -> row.type() == TxnType.TRANSFER_OUT || row.type() == TxnType.TRANSFER_IN)
+                .sorted(Comparator.comparing(ValidTxn::refNo, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        for (ValidTxn row : transferRows) {
+            if (row.refNo() == null || !"SITE".equals(row.counterpartyType())
+                    || row.counterpartyCode() == null || txnDao.recordTransferLeg(candidates.get(row)) == 0) {
+                candidates.remove(row);
+                errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
+                        RowErrorCode.INVALID_FORMAT.name(), "이동 번호의 방향·사업장·LOT가 기존 거래와 맞지 않음: " + row.refNo()));
+            }
+        }
+
+        List<TxnInsert> inserts = List.copyOf(candidates.values());
         List<InsertedTxn> inserted = inserts.isEmpty() ? List.of() : txnDao.insertTxns(inserts);
         if (!inserted.isEmpty()) {
             txnDao.upsertBalances(sumBySiteAndLot(inserted));

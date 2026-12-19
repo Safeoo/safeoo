@@ -392,6 +392,27 @@ class TransactionIngestJobTest {
         invariants.assertAll();
     }
 
+    @Test
+    @DisplayName("출고 뒤 수량이 다른 입고를 같은 이동 번호의 MISMATCH로 기록한다")
+    void runOnce_transferQuantityMismatch_isRecorded() throws Exception {
+        givenSample("inbox", "F01", F01);
+        ingestService.runOnce();
+        assertThat(jdbc.queryForMap("SELECT status FROM transfer")).containsEntry("status", "IN_TRANSIT");
+
+        String received = Files.readString(SAMPLES.resolve("inbox/D01/" + D01 + ".csv"))
+                .replace(",300,EA,SITE,F01,", ",299,EA,SITE,F01,");
+        givenFile("D01", D01, received.getBytes(StandardCharsets.UTF_8));
+        ingestService.runOnce();
+
+        var transfer = jdbc.queryForMap("SELECT shipment_no, qty_out, qty_in, status FROM transfer");
+        assertThat(transfer).containsEntry("shipment_no", "SH-F01-20261214-0001")
+                .containsEntry("status", "MISMATCH");
+        assertThat((BigDecimal) transfer.get("qty_out")).isEqualByComparingTo("300");
+        assertThat((BigDecimal) transfer.get("qty_in")).isEqualByComparingTo("299");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ingest_error", Integer.class)).isZero();
+        invariants.assertAll();
+    }
+
     // --- 도우미 ---
 
     private static Path createDataDir() {
