@@ -9,6 +9,7 @@
 3. ⑤ 프로젝트 환경 구축 (12-14) — DB 선정 PR #6 merge(DEC-019), `feat/yunsu-env-setup` 로컬 검증 완료
 4. ⑦ 샘플·마스터 데이터 (12-14) — 마스터 생성기(F01-01)·테스트용 seed 완료, ⑥(PR #13) V1 테이블 적재 검증 완료 (12-17), PR #16 검수 대기
 5. ⑨ 3-1 기본 Batch 적재 (12-17) — `feat/yunsu-basic-ingest`. 파일 스캔·등록, 적재 Job, 테스트 완료. `dev`로 rebase, PR #17 리뷰 반영 (12-19)
+6. ⑫ 3-4 처리 안정성·대량 적재 (12-19) — `feat/yunsu-bulk-load`. 대량 생성기, 주기 적재, 동시 실행 방지, 처리량 Baseline 측정 완료. ⑩⑪ merge 후 재측정
 
 ### ⑨ 참고할 명세
 - `PROJECT_SPEC.md` F02-01~05, §7.1, §7.3, §8.2 파일 계약·오류 코드, §10.3 Batch Job·Step, §12.2 정합성 SQL
