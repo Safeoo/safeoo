@@ -4,14 +4,9 @@
 > 안정성 축: **처리 안정성** (처리가 멈추지 않고, 제때, 끝까지 도는가)
 
 ## 현재 작업
-- ⑫ 3-4 처리 안정성·대량 적재 (12-19) — 브랜치 `feat/yunsu-bulk-load`, PR #32
-  - 대량 생성기(`simulator/generate_bulk.py`, 100만 행), 주기 적재(`IngestScheduler`), 동시 실행 방지(`IngestLock`), 처리량 Baseline 측정 완료
-  - ⑩⑪ merge 후 같은 파일로 처리량 재측정
+- F07-02 배치 실행 이력·오류 화면 (12-19) — 브랜치 `feat/yunsu-ops-history`, PR #31. 명세 §9.4 SCR-10, §10.2
+- ⑫ 3-4 처리 안정성·대량 적재 — PR #32 merge. ⑩⑪ merge 후 같은 파일로 처리량 재측정
 - 이전 작업 ⓪①⑤⑦⑧⑨는 완료(기록은 `docs/logs/yunsu.md`)
-
-### ⑫ 완료 기준
-- 100만 건이 스케줄러로 적재되고 처리량이 기록돼 있다 (`docs/TEAM_PLAN.md` §2.2, M2)
-- 검수: 예원·찬솔 (공통 Batch, 2명 승인)
 
 ## 참고할 명세
 - ⓪: `docs/TEAM_PLAN.md` §1, §8, §10 / `PROJECT_SPEC.md` §11 (저장소 구조·보안)
@@ -53,5 +48,4 @@
 - 검증 시나리오: `PROJECT_SPEC.md` §12.3 중 동일 파일 재전달, 동일 거래 ID(같은/다른 내용), seq 누락, 잘못된 값, `.done` 누락.
 
 ## 다음 작업
-- F07-02 배치 실행 이력·오류 화면 (`feat/yunsu-ops-history`)
 - F07-01 운영 대시보드 → (여유 시) F07-03 수동 실행·재처리
