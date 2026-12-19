@@ -24,6 +24,12 @@ public interface IngestTxnDao {
     record LotId(long lotId, int itemId, String lotNo) {
     }
 
+    record TxnKey(int siteId, String sourceTxnId) {
+    }
+
+    record StoredTxn(int siteId, String sourceTxnId, String contentHash) {
+    }
+
     record TxnInsert(int siteId, String sourceTxnId, String txnType, long lotId, BigDecimal qtyDelta,
                      String counterpartyType, String counterpartyCode, String refNo, LocalDateTime occurredAt,
                      long fileId, String contentHash) {
@@ -34,6 +40,11 @@ public interface IngestTxnDao {
 
     record BalanceDelta(int siteId, long lotId, BigDecimal qtyDelta, long lastTxnId) {
     }
+
+    /** 같은 사업장의 Writer 청크가 기존 거래 조회부터 삽입까지 직렬로 진행되게 한다. */
+    List<Integer> lockSites(@Param("siteIds") List<Integer> siteIds);
+
+    List<StoredTxn> findExistingTxns(@Param("keys") List<TxnKey> keys);
 
     /** 없는 LOT만 만든다. 이미 있으면 그대로 둔다(기존 LOT와의 날짜 비교는 ⑩ LOT_DATE_MISMATCH) */
     void insertLots(@Param("lots") List<NewLot> lots);

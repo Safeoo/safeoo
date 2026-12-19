@@ -223,6 +223,31 @@ class TransactionIngestJobTest {
         }
 
         @Test
+        @DisplayName("청크 내부와 재전달 파일에서 내용이 다른 거래를 격리하고 새 LOT를 만들지 않는다")
+        void runOnce_conflictingPayloads_areQuarantinedBeforeLotCreation() throws Exception {
+            String original = Files.readAllLines(SAMPLES.resolve("inbox/F01/" + F01 + ".csv")).get(1);
+            String changed = original.replace("M0412-20261120-01", "M0412-20261120-02");
+            givenRows("F01", F01, original, original, changed);
+            ingestService.runOnce();
+
+            assertThat(fileRow(F01)).containsEntry("ok_rows", 1)
+                    .containsEntry("dup_rows", 1).containsEntry("error_rows", 1);
+            String resent = "F01_20261214093000_000002";
+            givenRows("F01", resent, original, changed);
+            ingestService.runOnce();
+
+            assertThat(fileRow(resent)).containsEntry("ok_rows", 0)
+                    .containsEntry("dup_rows", 1).containsEntry("error_rows", 1);
+            assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error ORDER BY error_id", String.class))
+                    .containsExactly("TXN_CONFLICT", "TXN_CONFLICT");
+            assertThat(jdbc.queryForList("SELECT lot_no FROM lot", String.class))
+                    .containsExactly("M0412-20261120-01");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_txn", Integer.class)).isEqualTo(1);
+            assertThat(balance("F01", "M0412-20261120-01")).isEqualByComparingTo("1000");
+            invariants.assertAll();
+        }
+
+        @Test
         @DisplayName("같은 이름에 다른 내용이 오면 FILE_CONFLICT로 등록하지 않는다 (F02-01)")
         void runOnce_sameNameDifferentContent_fileConflict() throws Exception {
             // given

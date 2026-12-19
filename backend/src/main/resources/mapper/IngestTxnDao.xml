@@ -19,6 +19,33 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="storedTxn" type="com.safeoo.dao.IngestTxnDao$StoredTxn">
+        <constructor>
+            <arg column="site_id" javaType="_int"/>
+            <arg column="source_txn_id" javaType="string"/>
+            <arg column="content_hash" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockSites" resultType="_int" useCache="false" flushCache="true">
+        SELECT site_id FROM site
+        WHERE site_id IN
+        <foreach collection="siteIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY site_id
+        FOR NO KEY UPDATE
+    </select>
+
+    <select id="findExistingTxns" resultMap="storedTxn" useCache="false" flushCache="true">
+        SELECT site_id, source_txn_id, content_hash
+        FROM inventory_txn
+        WHERE (site_id, source_txn_id) IN
+        <foreach collection="keys" item="k" open="(" separator="," close=")">
+            (#{k.siteId}, #{k.sourceTxnId})
+        </foreach>
+    </select>
+
     <insert id="insertLots">
         INSERT INTO lot (item_id, lot_no, origin_site_id, mfg_date, expiry_date)
         VALUES
