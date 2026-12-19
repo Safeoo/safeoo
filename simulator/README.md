@@ -26,3 +26,15 @@ python simulator/generate_master.py --profile test   # backend/src/test/resource
 - **test 프로필**: 사업장 전체와 `docs/samples` CSV가 쓰는 코드, 그 BOM 원재료만 남긴다. ⑨ 적재 테스트용이다.
 - 넣는 법: 빈 마스터 테이블(⑥ Flyway 적용 후)에 `docker compose exec -T db psql -U safeoo_app -d safeoo < data/generated/master_seed.sql`
 - 공고 연결 품목(F01-06)과 거래 생성(F01-02~05)은 3-2(예원)에서 이 마스터 위에 추가한다.
+
+## 대량 거래 생성 (F01-02, ⑫)
+
+```bash
+python simulator/generate_bulk.py --rows 1000000 --out data/bulk/inbox   # 약 30초, 114MB, Git 제외
+```
+
+- 2025-12-01부터 1년치, 사업장마다 파일 1개(25개). 입고 → 투입 → 생산 → 이동 → 납품·반품·폐기가 이어지고, 상위 20% 품목이 생산의 70%를 차지한다.
+- 쓰기 전에 검사한다: 순서대로 합산한 잔량 ≥ 0, 모든 이동의 출고와 입고가 짝이 맞음.
+- 같은 `--rows`·`--seed`면 결과 파일이 같다. `--seed`는 마스터와 같은 값을 쓴다.
+- 거래 ID가 `generate_transactions.py`와 겹친다. 전체 마스터(`master_seed.sql`)만 넣은 빈 DB에 적재한다.
+- 넣는 법: 앱을 띄우고 만든 `inbox` 폴더를 `data/inbox`로 옮긴다. 다음 주기에 적재된다.
