@@ -44,17 +44,25 @@ public class IngestService {
     private final Job transactionIngestJob;
     private final IngestFileDao fileDao;
     private final Clock clock;
+    private final IngestLock lock;
 
     public IngestService(JobOperator jobOperator, @Qualifier("fileScanJob") Job fileScanJob,
-                         @Qualifier("transactionIngestJob") Job transactionIngestJob, IngestFileDao fileDao, Clock clock) {
+                         @Qualifier("transactionIngestJob") Job transactionIngestJob, IngestFileDao fileDao, Clock clock,
+                         IngestLock lock) {
         this.jobOperator = jobOperator;
         this.fileScanJob = fileScanJob;
         this.transactionIngestJob = transactionIngestJob;
         this.fileDao = fileDao;
         this.clock = clock;
+        this.lock = lock;
     }
 
+    /** @throws IngestAlreadyRunningException 다른 적재가 돌고 있으면 아무것도 하지 않는다 */
     public RunResult runOnce() throws Exception {
+        return lock.runExclusively(this::scanAndIngest);
+    }
+
+    private RunResult scanAndIngest() throws Exception {
         JobParameters scanParams = new JobParametersBuilder()
                 .addLocalDateTime(FileScanJobConfig.RUN_AT, LocalDateTime.now(clock))
                 .toJobParameters();

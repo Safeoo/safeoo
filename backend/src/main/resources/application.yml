@@ -22,6 +22,11 @@ spring:
     job:
       # 앱 시작 때 Job을 자동 실행하지 않는다. 실행은 스케줄러·수동 실행 API가 한다(F02-08, F07-03).
       enabled: false
+  task:
+    scheduling:
+      pool:
+        # 기본값 1이면 긴 적재가 도는 동안 다른 주기 작업(공고 수집 등)이 밀린다
+        size: 2
   jackson:
     time-zone: Asia/Seoul
   ai:
@@ -58,7 +63,9 @@ safeoo:
     # inbox/·archive/·rejected/의 상위 폴더. backend/에서 실행(gradlew)하면 저장소의 data/
     data-dir: ${INGEST_DATA_DIR:../data}
     # loadStep chunk 크기 = 커밋 단위
-    chunk-size: 1000
+    chunk-size: ${INGEST_CHUNK_SIZE:1000}
+    # 주기 적재(F02-08). 데모는 INGEST_CRON에 "0 */1 * * * *"(1분), "-"면 끔
+    cron: ${INGEST_CRON:0 */10 * * * *}
   # 식약처 I0490 (PROJECT_SPEC §8.5, §10.7). 키는 루트 .env의 I0490_API_KEY. 없으면 앱은 뜨고 수집할 때 실패한다
   i0490:
     # http: 실제 호출 / fixture: ../fixtures/i0490/responses.json (키 없는 로컬 시연)
