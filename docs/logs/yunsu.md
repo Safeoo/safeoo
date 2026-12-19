@@ -261,3 +261,74 @@
 ### 다음
 - ⑦ PR (검수 예원·찬솔)
 - ⑨ 3-1 기본 Batch 적재
+
+## 2026-12-17 · ⑨ 3-1 기본 Batch 적재
+
+### 구현
+- `fileScanJob(runAt)` scanStep(`FileScanTasklet`): `inbox/{SITE}/`에서 `.done`이 있는 CSV를 검사해 `ingest_file`에 등록. 파일 단위 오류 6종 전부
+- `transactionIngestJob(fileId)`
+  - loadStep(chunk): `FlatFileItemReader` → `ValidateProcessor`(검증기 묶음) → `TxnWriter`. 검증 오류는 Skip, `IngestSkipListener`가 `ingest_error`에 줄 번호·원문·코드로 남긴다
+  - finalizeStep(`IngestFinalizeTasklet`): 건수 집계, `COMPLETED`/`COMPLETED_WITH_ERRORS`, `archive/{yyyyMMdd}/` 이동
+  - `IngestFileJobListener`: 시작 시 `PROCESSING`, 실패 시 `FAILED`
+- `IngestService.runOnce()`: 스캔 Job → `RECEIVED` 파일마다 적재 Job을 차례로. 스케줄러(⑫)·수동 실행 API(F07-03)가 부를 진입점
+- 행 검증기 7개(`batch/ingest/validator`): 컬럼 수·필수 값(`MISSING_FIELD`), 형식(`INVALID_FORMAT`), `UNSUPPORTED_TYPE`, `SITE_MISMATCH`, 품목·거래 상대 `UNKNOWN_CODE`
+- MyBatis 매퍼 4개(`dao/`, XML은 `resources/mapper/`), `TxnType`·파일 상태·오류 코드 enum, `IngestProperties`(`safeoo.ingest.data-dir`, `chunk-size`), `Clock` 빈
+
+### 결정과 이유
+- **⑩과의 경계**: 파일 단위 규칙(처리 안정성 축)과 적재에 꼭 필요한 행 검증만 ⑨에서 한다. 나머지 행 검증기, `TXN_CONFLICT`·`NEGATIVE_STOCK` 판정, 계보·이동은 ⑩. `RowValidator` 주석에 ⑩ 검증기가 들어갈 `@Order` 번호를 비워 두었다(450, 550, 560, 600번대, 700번대). 명세 §8.2 판정 순서를 지키려면 번호 사이에 넣으면 된다.
+- **적재 Job은 scanStep이 아니라 `IngestService`가 띄운다**: 명세 §10.3은 "scanStep이 파일별 ingest Job 순차 실행"이다. Tasklet 트랜잭션 안에서 다른 Job을 실행하면 그 Job의 chunk 트랜잭션이 바깥 트랜잭션에 합류해 chunk 단위 커밋이 깨진다. 명세 문구 수정은 공통 문서라 별도 PR로 제안한다.
+- **Writer 순서**: LOT 생성(입고·생산만, `ON CONFLICT DO NOTHING`) → chunk의 LOT ID를 한 번에 조회 → 원장 여러 행 `INSERT … ON CONFLICT DO NOTHING RETURNING` → 돌려받은 행만 (site, lot)별 합산해 잔량 UPSERT. DB 선정 항목의 "⑨에서 지킬 것" 두 가지(새 행은 `RETURNING`으로만, 합산 후 UPSERT)를 지켰다. ⑩은 LOT 조회와 INSERT 사이에 판정 단계를 넣는다.
+- **잔량 UPSERT는 (site, lot) 순으로 정렬해 보낸다**: 동시에 도는 Writer(⑫ 이후)끼리 행 잠금 순서가 같아 교착이 생기지 않게.
+- **없는 LOT를 가리키는 거래(입고·생산 외)는 Writer에서 `UNKNOWN_CODE`로 격리**: 명세에 코드가 없다. 지연 도착이면 F02-06 재처리 대상이다. 정식 규칙은 ⑩에서 예원과 정한다.
+- **건수는 loadStep ExecutionContext에 센다**(`ingest.okRows`, `ingest.dupRows`): `inventory_txn`에 `file_id` 인덱스가 없어 파일마다 `count(*)`하면 원장이 커질수록 느려진다. ExecutionContext는 chunk 커밋 때 같이 저장되어 재시작 후에도 이어진다. finalizeStep은 마지막 loadStep 실행(`getLastStepExecution`)에서 읽는다. 오류 수는 `ingest_error`(인덱스 `ix_err`)에서 센다. `정상 + 중복 + 오류 ≠ 전체`이면 경고 로그.
+- **파일 해시·행 수는 스트림으로 한 번에**(`IncomingFileStats`): 100만 행 초기 파일을 메모리에 올리지 않는다.
+- **형식 검증기가 DB 컬럼 길이·수량 자릿수(DECIMAL(15,3))를 막는다**: 긴 값이 Writer까지 가면 chunk 전체가 DB 오류로 실패해 적재가 멈춘다. 행 하나의 문제는 행 하나만 격리한다.
+- **컬럼 수가 틀린 줄도 Reader에서 예외를 내지 않고** `malformed` 행으로 넘겨 `INVALID_FORMAT` 격리.
+- **파일 이동은 커밋 뒤**(`TransactionSynchronization.afterCommit`): 커밋 전에 옮기면 커밋 실패 시 DB는 처리 전인데 파일이 사라진다.
+- **스캔은 같은 이름의 기존 파일부터 본다**: 거부된 파일이 같은 이름으로 다시 오면 `file_name` UNIQUE 위반으로 스캔 전체가 멈춘다. `DUPLICATE_FILE`·`FILE_CONFLICT`는 등록할 수 없어 로그만 남기고 `rejected/`로 옮긴다(명세는 "로그만"이지만 inbox에 두면 매 스캔 다시 걸린다).
+- **`content_hash`**: 표준화한 14개 값(앞뒤 공백 제거, 단위 대문자, 수량 끝 0 제거)을 이어 SHA-256. `1000.000`과 `1000`, `kg`와 `KG`는 같은 내용. ⑨는 저장만 하고 비교(`TXN_CONFLICT`)는 ⑩. 정의를 바꾸면 이미 적재한 거래와 비교가 어긋나므로 ⑩에서 확정 후 고정한다.
+
+### 검증
+- `./gradlew test` 전체 통과. 적재 관련 테스트
+  - 단위: `TxnTypeTest`(8종 부호), `IngestFileNameTest`, `ValidateProcessorTest`(코드마다, 판정 순서, 해시 표준화), `IncomingFileStatsTest`(줄바꿈·CRLF·64KB 넘는 파일 해시)
+  - 통합 `TransactionIngestJobTest` 9개(실제 PostgreSQL, chunk 3으로 여러 chunk·chunk 안 같은 LOT 합산까지)
+    - 정상 샘플 2개: 잔량 F01 M0412 750 / M0101 397.5 / P0123 150, D01 P0123 105 (①에서 손으로 계산한 값). §12.2 부모 참조·원장=잔량·음수 0건
+    - 같은 파일 재전달 → `DUPLICATE_FILE`, 같은 이름 다른 내용 → `FILE_CONFLICT`, 둘 다 등록 0·잔량 그대로
+    - 같은 거래 8건을 새 파일명으로 재전송 → `ok 0, dup 8`, 원장 8건 그대로
+    - 헤더·행 수·해시·파일명 위반 4종 → `REJECTED`와 코드, 원장 0건, `rejected/`로 이동. `.done` 없는 파일은 등록 안 함
+    - 오류 샘플 F02: 2·3·4·5·7줄 기대 코드 일치, 정상 6 + 중복 1 + 오류 9 = 16, 원장=잔량
+- 테스트가 실제로 잡는지 로직을 망가뜨려 확인(CONVENTIONS §3.6): 잔량 UPSERT 제거 → 4개 실패, chunk 안 합산 틀리게 → 4개 실패, 중복 수 안 세기 → 1개 실패. 원복 후 통과
+
+### 미해결
+- ⑩(예원)에게 넘길 것: 오류 샘플의 나머지 줄은 지금 이렇게 동작한다. 6·9·10·12줄은 LOT가 없어 `UNKNOWN_CODE`(기대: 각 `INVALID_SITE_FOR_TYPE`·`MISSING_FIELD`·`INVALID_FORMAT`·`INVALID_QTY`). 8·11·13·14·16줄은 적재됨(16줄로 M0200 잔량 -30). 17줄은 중복으로 셈(기대 `TXN_CONFLICT`)
+- 사업장 간 파일 순서: 처리 순서가 `site_id, file_seq`라 D01 파일이 F01보다 먼저 오면 D01 이동 입고가 없는 LOT(`UNKNOWN_CODE`)가 된다. 지연 도착 규칙과 함께 ⑩
+- `.done`을 읽을 수 없을 때 맞는 코드가 명세에 없어 `HASH_MISMATCH`로 거부했다. `.done`의 `file` 값은 검사하지 않는다
+- 인용부호 안에 줄바꿈이 있는 CSV는 스캔 행 수(줄 수)와 `.done` rows(파이썬 csv 레코드 수)가 달라진다. 지금 생성기는 그런 값을 만들지 않는다
+- ⑪(찬솔): 거부된 파일을 고쳐서 같은 이름으로 다시 보내면 `DUPLICATE_FILE`/`FILE_CONFLICT`가 된다(재처리 규칙 필요). 재시작 시 ExecutionContext 건수가 실제로 이어지는지 검증 필요
+- ⑫: 원장 INSERT 한 문장에 행당 파라미터 11개라 chunk를 크게 키우면 PostgreSQL JDBC의 한 문장 바인드 파라미터 한도(32,767로 알려져 있음, 드라이버 버전별로 ⑫에서 확인)를 넘을 수 있다(32,767 기준 chunk 2,979부터). chunk를 키울 때 INSERT를 나눠 보내야 한다
+- 테스트(`IngestTestDb`)가 로컬 Docker DB의 업무 테이블과 Batch 이력을 비운다(CONVENTIONS §3.4)
+- 명세 §10.3 문구(scanStep이 적재 Job 실행) 수정 제안 PR
+
+### 다음
+- #16 merge 후 `dev`로 rebase, ⑨ PR (검수 예원·찬솔). merge 커밋에 `baseline-3-1` 태그
+- 대량 생성기 → 기준선 측정 → ⑫
+
+## 2026-12-19 · ⑨ 리뷰 반영 (PR #17)
+
+### 구현
+- 예원 리뷰: `QtyValidator`(`INVALID_QTY`: 0 이하, EA 소수), `UnitValidator`(`UNIT_MISMATCH`) 추가. ⑩으로 넘기려던 검증이지만, 음수 수량은 출고가 재고를 늘리므로 ⑨에서 막는다
+- 예원 리뷰: 파일 처리 순서를 `site_id, file_seq`에서 파일명의 생성 시각 → `site_id` → `file_seq`로 변경
+- `dev`로 rebase
+
+### 결정과 이유
+- **`received_at`이 아니라 파일명의 생성 시각**: `received_at`은 스캔 트랜잭션의 시각이라 한 번에 스캔한 파일이 모두 같다.
+- **시각이 같으면 `site_id` 순**: 시뮬레이터는 하루치 F01·D01 파일에 같은 시각을 쓴다. `file_id`로 가르면 폴더 이름순이라 D01이 먼저 처리된다.
+
+### 검증
+- `./gradlew test` 전체 134개 통과(별도 임시 DB). 두 수정을 되돌리면 관련 테스트 3개가 실패하는 것을 확인
+- 오류 샘플 F02: 11·12줄 `INVALID_QTY`, 13줄 `UNIT_MISMATCH`. 전체 16 = 정상 4 + 중복 1 + 오류 11
+
+### 미해결
+- 위 12-17 항목의 "⑩에게 넘길 것" 중 11·12·13줄과 "사업장 간 파일 순서"는 해결. 다음 스캔에야 도착하는 파일(지연 도착)은 여전히 ⑩
+- ⑪(찬솔): `FAILED` 파일이 inbox에 남은 채 다시 스캔되면 `DUPLICATE_FILE`로 `rejected/`에 옮겨져 재시작할 수 없다. 스캔 직후 앱이 종료돼 `RECEIVED`로 남은 파일도 같다
+- `.env`의 `SAFEOO_AI_ENABLED`가 비어 있으면 기본값 `true`가 적용되지 않아 앱이 뜨지 않는다(찬솔에게 공유)
