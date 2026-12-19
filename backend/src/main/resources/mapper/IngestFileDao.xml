@@ -39,7 +39,8 @@
     </select>
 
     <select id="findIdsByStatus" resultType="_long">
-        SELECT file_id FROM ingest_file WHERE status = #{status} ORDER BY site_id, file_seq, file_id
+        SELECT file_id FROM ingest_file WHERE status = #{status}
+        ORDER BY split_part(file_name, '_', 2), site_id, file_seq, file_id
     </select>
 
     <update id="markProcessing">

@@ -134,6 +134,55 @@ class TransactionIngestJobTest {
     }
 
     @Nested
+    class 처리_순서 {
+
+        private static final String LOT = "P0123-20261214-01";
+
+        @Test
+        @DisplayName("먼저 만들어진 파일부터 적재해 site_id가 작은 사업장의 이동 입고도 LOT을 찾는다")
+        void runOnce_earlierFileFromLargerSiteId_processedFirst() throws Exception {
+            // given: F02가 생산·출고하고(09시), site_id가 더 작은 F01이 받는다(10시)
+            givenProducedAndShipped("F02", "F01", "F02_20261214090000_000001");
+            givenReceived("F01", "F02", "F01_20261214100000_000001");
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error", String.class)).isEmpty();
+            assertThat(balance("F02", LOT)).isEqualByComparingTo("0");
+            assertThat(balance("F01", LOT)).isEqualByComparingTo("100");
+            invariants.assertAll();
+        }
+
+        @Test
+        @DisplayName("생성 시각이 같으면 공장(F01)을 물류센터(D01)보다 먼저 적재한다")
+        void runOnce_sameCreatedAt_factoryFirst() throws Exception {
+            // given: 시뮬레이터는 하루치 F01·D01 파일에 같은 시각을 쓴다
+            givenProducedAndShipped("F01", "D01", "F01_20261214180000_000001");
+            givenReceived("D01", "F01", "D01_20261214180000_000001");
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error", String.class)).isEmpty();
+            assertThat(balance("D01", LOT)).isEqualByComparingTo("100");
+            invariants.assertAll();
+        }
+
+        private void givenProducedAndShipped(String from, String to, String name) throws Exception {
+            givenRows(from, name,
+                    from + "-T000000001,PRODUCTION_OUTPUT,2026-12-14T08:00:00+09:00," + from + ",PRODUCT,P0123," + LOT
+                            + ",100,EA,,,PR-" + from + "-20261214-001,2026-12-14,2027-06-12",
+                    from + "-T000000002,TRANSFER_OUT,2026-12-14T08:30:00+09:00," + from + ",PRODUCT,P0123," + LOT
+                            + ",100,EA,SITE," + to + ",SH-" + from + "-20261214-0001,,");
+        }
+
+        private void givenReceived(String site, String from, String name) throws Exception {
+            givenRows(site, name,
+                    site + "-T000000001,TRANSFER_IN,2026-12-14T09:30:00+09:00," + site + ",PRODUCT,P0123," + LOT
+                            + ",100,EA,SITE," + from + ",SH-" + from + "-20261214-0001,,");
+        }
+    }
+
+    @Nested
     class 멱등 {
 
         @Test
@@ -240,6 +289,29 @@ class TransactionIngestJobTest {
     class 행_오류 {
 
         @Test
+        @DisplayName("수량 0 이하·EA 소수·단위 불일치 행은 격리하고 원장과 잔량에 반영하지 않는다")
+        void runOnce_invalidQtyOrUnit_notApplied() throws Exception {
+            // given: 정상 입고 100 KG 뒤에 잘못된 폐기 4건
+            String disposal = ",DISPOSAL,2026-12-14T09:00:00+09:00,F01,MATERIAL,M0412,M0412-20261120-01,";
+            givenRows("F01", "F01_20261214090000_000001",
+                    "F01-T000000001,MATERIAL_RECEIPT,2026-12-14T08:00:00+09:00,F01,MATERIAL,M0412,M0412-20261120-01,"
+                            + "100,KG,SUPPLIER,S017,,2026-11-20,2027-05-19",
+                    "F01-T000000002" + disposal + "0,KG,,,,,",
+                    "F01-T000000003" + disposal + "-10,KG,,,,,",
+                    "F01-T000000004" + disposal + "1.5,EA,,,,,",
+                    "F01-T000000005" + disposal + "2,EA,,,,,");
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error ORDER BY line_no", String.class))
+                    .containsExactly("INVALID_QTY", "INVALID_QTY", "INVALID_QTY", "UNIT_MISMATCH");
+            assertThat(jdbc.queryForList("SELECT source_txn_id FROM inventory_txn", String.class))
+                    .containsExactly("F01-T000000001");
+            assertThat(balance("F01", "M0412-20261120-01")).isEqualByComparingTo("100");
+            invariants.assertAll();
+        }
+
+        @Test
         @DisplayName("오류 행은 줄 번호·원문·코드로 격리하고 나머지 행은 계속 적재한다 (F02-02, F02-05)")
         void runOnce_invalidSample_isolatesRowsAndContinues() throws Exception {
             // given
@@ -254,7 +326,7 @@ class TransactionIngestJobTest {
             // ⑨ 검증기가 맡은 코드 (docs/samples/README.md 오류 샘플 표). 나머지 줄의 기대 코드는 ⑩에서 맞춘다
             assertThat(errors).containsAllEntriesOf(Map.of(
                     2, "MISSING_FIELD", 3, "INVALID_FORMAT", 4, "UNSUPPORTED_TYPE", 5, "SITE_MISMATCH",
-                    7, "UNKNOWN_CODE"));
+                    7, "UNKNOWN_CODE", 13, "UNIT_MISMATCH", 11, "INVALID_QTY", 12, "INVALID_QTY"));
             assertThat(jdbc.queryForObject("SELECT raw_line FROM ingest_error WHERE line_no = 4", String.class))
                     .startsWith("F02-T000000003,STOCK_ADJUST,");
             // 15줄(정상 입고)은 앞 줄들의 오류와 상관없이 적재된다
@@ -292,6 +364,11 @@ class TransactionIngestJobTest {
             Files.copy(SAMPLES.resolve(group).resolve(site).resolve(name + ext), target.resolve(name + ext),
                     StandardCopyOption.REPLACE_EXISTING);
         }
+    }
+
+    private void givenRows(String folder, String name, String... rows) throws Exception {
+        String csv = String.join(",", TxnRow.HEADER) + "\n" + String.join("\n", rows) + "\n";
+        givenFile(folder, name, csv.getBytes(StandardCharsets.UTF_8));
     }
 
     /** 내용에 맞는 .done을 만들어 둔다 */

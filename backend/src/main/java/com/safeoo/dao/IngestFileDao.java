@@ -25,7 +25,10 @@ public interface IngestFileDao {
     /** @return 새 file_id */
     long insert(NewIngestFile file);
 
-    /** 처리 순서: 사업장, seq 순 */
+    /**
+     * 처리 순서: 파일명의 생성 시각 → 사업장 → seq. 먼저 만든 LOT을 뒤의 이동 입고가 찾을 수 있게 시각을 먼저 본다.
+     * received_at은 한 번에 스캔한 파일이 모두 같아 쓰지 않는다. 생성 시각이 같으면 site_id 순이다.
+     */
     List<Long> findIdsByStatus(String status);
 
     int markProcessing(@Param("fileId") long fileId, @Param("jobExecutionId") long jobExecutionId);
