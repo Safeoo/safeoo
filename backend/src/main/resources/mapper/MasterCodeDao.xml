@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.MasterCodeDao">
+
+    <resultMap id="siteCode" type="com.safeoo.dao.MasterCodeDao$SiteCode">
+        <constructor>
+            <idArg column="site_id" javaType="_int"/>
+            <arg column="site_code" javaType="string"/>
+            <arg column="site_type" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="itemCode" type="com.safeoo.dao.MasterCodeDao$ItemCode">
+        <constructor>
+            <idArg column="item_id" javaType="_int"/>
+            <arg column="item_code" javaType="string"/>
+            <arg column="item_type" javaType="string"/>
+            <arg column="unit" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findSites" resultMap="siteCode">
+        SELECT site_id, site_code, site_type FROM site
+    </select>
+
+    <select id="findItems" resultMap="itemCode">
+        SELECT item_id, item_code, item_type, unit FROM item
+    </select>
+
+    <select id="findSupplierCodes" resultType="string">
+        SELECT supplier_code FROM supplier
+    </select>
+
+    <select id="findCustomerCodes" resultType="string">
+        SELECT customer_code FROM customer
+    </select>
+</mapper>
