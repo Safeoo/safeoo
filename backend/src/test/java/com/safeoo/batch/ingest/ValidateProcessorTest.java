@@ -18,9 +18,11 @@ import com.safeoo.batch.ingest.validator.ColumnCountValidator;
 import com.safeoo.batch.ingest.validator.CounterpartyCodeValidator;
 import com.safeoo.batch.ingest.validator.FormatValidator;
 import com.safeoo.batch.ingest.validator.ItemCodeValidator;
+import com.safeoo.batch.ingest.validator.QtyValidator;
 import com.safeoo.batch.ingest.validator.RequiredFieldValidator;
 import com.safeoo.batch.ingest.validator.SiteValidator;
 import com.safeoo.batch.ingest.validator.TxnTypeValidator;
+import com.safeoo.batch.ingest.validator.UnitValidator;
 import com.safeoo.domain.ingest.RowErrorCode;
 import com.safeoo.domain.ingest.TxnType;
 
@@ -29,7 +31,8 @@ class ValidateProcessorTest {
     /** Spring이 @Order로 정렬해 주입하는 것과 같은 순서 */
     private final ValidateProcessor processor = new ValidateProcessor(List.of(
             new ColumnCountValidator(), new RequiredFieldValidator(), new FormatValidator(), new TxnTypeValidator(),
-            new SiteValidator(), new ItemCodeValidator(), new CounterpartyCodeValidator()),
+            new SiteValidator(), new ItemCodeValidator(), new CounterpartyCodeValidator(),
+            new QtyValidator(), new UnitValidator()),
             new ValidationContext("F01", TxnRowFixtures.master()));
 
     @Nested
@@ -127,6 +130,29 @@ class ValidateProcessorTest {
             assertError(aTxnRow().qty("1e3").build(), RowErrorCode.INVALID_FORMAT);
             assertError(aTxnRow().qty("1234567890123").build(), RowErrorCode.INVALID_FORMAT);
             assertThat(processor.process(aTxnRow().qty("123456789012.123").build())).isNotNull();
+        }
+
+        @Test
+        @DisplayName("수량이 0 이하이거나 EA인데 소수면 INVALID_QTY (오류 샘플 11·12줄)")
+        void process_nonPositiveOrFractionalEa_invalidQty() {
+            assertError(aTxnRow().qty("0").build(), RowErrorCode.INVALID_QTY);
+            assertError(aTxnRow().qty("-10").build(), RowErrorCode.INVALID_QTY);
+            assertError(product().qty("1.5").build(), RowErrorCode.INVALID_QTY);
+            assertThat(processor.process(product().qty("2.000").build()).qtyDelta()).isEqualByComparingTo("2");
+            assertThat(processor.process(aTxnRow().qty("1.5").build()).qtyDelta()).isEqualByComparingTo("1.5");
+        }
+
+        @Test
+        @DisplayName("단위가 품목 마스터와 다르면 UNIT_MISMATCH (오류 샘플 13줄)")
+        void process_unitDiffersFromMaster_unitMismatch() {
+            assertError(aTxnRow().unit("EA").build(), RowErrorCode.UNIT_MISMATCH);
+            assertError(product().unit("KG").build(), RowErrorCode.UNIT_MISMATCH);
+        }
+
+        private TxnRowFixtures product() {
+            return aTxnRow().txnType("PRODUCTION_OUTPUT").itemType("PRODUCT").itemCode("P0123")
+                    .lotNo("P0123-20261214-01").unit("EA").counterparty("", "").refNo("PR-F01-20261214-001")
+                    .dates("2026-12-14", "2027-06-12");
         }
 
         @Test
