@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.IngestFileDao">
+
+    <resultMap id="ingestFile" type="com.safeoo.dao.IngestFileDao$IngestFile">
+        <constructor>
+            <idArg column="file_id" javaType="_long"/>
+            <arg column="site_id" javaType="int"/>
+            <arg column="site_code" javaType="string"/>
+            <arg column="file_name" javaType="string"/>
+            <arg column="file_seq" javaType="int"/>
+            <arg column="sha256" javaType="string"/>
+            <arg column="expected_rows" javaType="int"/>
+            <arg column="status" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="selectFile">
+        SELECT f.file_id, f.site_id, s.site_code, f.file_name, f.file_seq, f.sha256, f.expected_rows, f.status
+        FROM ingest_file f
+        LEFT JOIN site s ON s.site_id = f.site_id
+    </sql>
+
+    <select id="findByFileName" resultMap="ingestFile">
+        <include refid="selectFile"/>
+        WHERE f.file_name = #{fileName}
+    </select>
+
+    <select id="findById" resultMap="ingestFile">
+        <include refid="selectFile"/>
+        WHERE f.file_id = #{fileId}
+    </select>
+
+    <select id="insert" resultType="_long" flushCache="true">
+        INSERT INTO ingest_file (site_id, file_name, file_seq, sha256, expected_rows, status, received_at, message)
+        VALUES (#{siteId,jdbcType=INTEGER}, #{fileName}, #{fileSeq,jdbcType=INTEGER}, #{sha256,jdbcType=CHAR},
+                #{expectedRows,jdbcType=INTEGER}, #{status}, LOCALTIMESTAMP, #{message,jdbcType=VARCHAR})
+        RETURNING file_id
+    </select>
+
+    <select id="findIdsByStatus" resultType="_long">
+        SELECT file_id FROM ingest_file WHERE status = #{status}
+        ORDER BY split_part(file_name, '_', 2), site_id, file_seq, file_id
+    </select>
+
+    <update id="markProcessing">
+        UPDATE ingest_file
+        SET status = 'PROCESSING', job_execution_id = #{jobExecutionId}, message = NULL
+        WHERE file_id = #{fileId}
+    </update>
+
+    <update id="markFailed">
+        UPDATE ingest_file
+        SET status = 'FAILED', processed_at = LOCALTIMESTAMP, message = #{message,jdbcType=VARCHAR}
+        WHERE file_id = #{fileId}
+    </update>
+
+    <update id="complete">
+        UPDATE ingest_file
+        SET status = #{status}, total_rows = #{totalRows}, ok_rows = #{okRows}, dup_rows = #{dupRows},
+            error_rows = #{errorRows}, processed_at = LOCALTIMESTAMP
+        WHERE file_id = #{fileId}
+    </update>
+</mapper>
