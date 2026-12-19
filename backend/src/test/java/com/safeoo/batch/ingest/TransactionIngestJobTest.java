@@ -369,6 +369,29 @@ class TransactionIngestJobTest {
         }
     }
 
+    @Test
+    @DisplayName("지연 파일이 완료되면 순번 누락을 해소하고 최고 순번을 유지한다")
+    void runOnce_lateFile_closesSequenceGap() throws Exception {
+        String original = Files.readAllLines(SAMPLES.resolve("inbox/F01/" + F01 + ".csv")).get(1);
+        givenRows("F01", F01, original);
+        ingestService.runOnce();
+
+        givenRows("F01", "F01_20261216100000_000003",
+                original.replace("F01-T000000001", "F01-T000000003").replace("2026-12-14", "2026-12-16"));
+        ingestService.runOnce();
+        assertThat(jdbc.queryForMap("SELECT last_seq, missing_seq FROM site_feed_status"))
+                .containsEntry("last_seq", 3).containsEntry("missing_seq", "2");
+
+        givenRows("F01", "F01_20261215100000_000002",
+                original.replace("F01-T000000001", "F01-T000000002").replace("2026-12-14", "2026-12-15"));
+        ingestService.runOnce();
+        assertThat(jdbc.queryForMap("SELECT last_seq, missing_seq FROM site_feed_status"))
+                .containsEntry("last_seq", 3).containsEntry("missing_seq", null);
+        assertThat(jdbc.queryForObject("SELECT last_txn_at::date FROM site_feed_status", java.sql.Date.class))
+                .isEqualTo(java.sql.Date.valueOf("2026-12-16"));
+        invariants.assertAll();
+    }
+
     // --- 도우미 ---
 
     private static Path createDataDir() {

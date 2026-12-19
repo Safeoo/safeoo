@@ -79,10 +79,10 @@ public class TransactionIngestJobConfig {
 
     @Bean
     Step finalizeStep(JobRepository jobRepository, PlatformTransactionManager transactionManager,
-                      IngestFileDao fileDao, IngestErrorDao errorDao, IngestFileMover mover,
+                      IngestFileDao fileDao, IngestErrorDao errorDao, IngestTxnDao txnDao, IngestFileMover mover,
                       IngestProperties properties, Clock clock) {
         return new StepBuilder("finalizeStep", jobRepository)
-                .tasklet(new IngestFinalizeTasklet(jobRepository, fileDao, errorDao, mover, properties, clock),
+                .tasklet(new IngestFinalizeTasklet(jobRepository, fileDao, errorDao, txnDao, mover, properties, clock),
                         transactionManager)
                 .build();
     }

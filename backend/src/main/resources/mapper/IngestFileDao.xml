@@ -55,6 +55,48 @@
         WHERE file_id = #{fileId}
     </update>
 
+    <!-- 완료 순번 사이의 공백을 범위로 표시한다. 200자를 넘으면 범위 경계에서 줄이고 생략 기호를 붙인다. -->
+    <insert id="refreshSiteFeed">
+        WITH completed_files AS (
+            SELECT file_seq, received_at
+            FROM ingest_file
+            WHERE site_id = #{siteId}
+              AND status IN ('COMPLETED', 'COMPLETED_WITH_ERRORS')
+        ),
+        sequence_edges AS (
+            SELECT file_seq, LAG(file_seq, 1, 0) OVER (ORDER BY file_seq) AS previous_seq
+            FROM (SELECT DISTINCT file_seq FROM completed_files WHERE file_seq > 0) seqs
+        ),
+        gaps AS (
+            SELECT file_seq,
+                   CASE WHEN file_seq - previous_seq = 2 THEN (file_seq - 1)::text
+                        ELSE (previous_seq + 1)::text || '-' || (file_seq - 1)::text END AS label
+            FROM sequence_edges
+            WHERE file_seq - previous_seq > 1
+        ),
+        sized_gaps AS (
+            SELECT file_seq, label, SUM(LENGTH(label) + 1) OVER (ORDER BY file_seq) - 1 AS end_position
+            FROM gaps
+        ),
+        missing AS (
+            SELECT CASE WHEN MAX(end_position) > 200 THEN
+                       STRING_AGG(label, ',' ORDER BY file_seq) FILTER (WHERE end_position &lt;= 198) || ',…'
+                   ELSE STRING_AGG(label, ',' ORDER BY file_seq) END AS missing_seq
+            FROM sized_gaps
+        )
+        INSERT INTO site_feed_status (site_id, last_file_at, last_txn_at, last_seq, missing_seq, status)
+        SELECT #{siteId}, MAX(received_at),
+               (SELECT MAX(occurred_at) FROM inventory_txn WHERE site_id = #{siteId}),
+               MAX(file_seq), (SELECT missing_seq FROM missing), 'FRESH'
+        FROM completed_files
+        ON CONFLICT (site_id) DO UPDATE
+        SET last_file_at = EXCLUDED.last_file_at,
+            last_txn_at = EXCLUDED.last_txn_at,
+            last_seq = EXCLUDED.last_seq,
+            missing_seq = EXCLUDED.missing_seq,
+            status = EXCLUDED.status
+    </insert>
+
     <update id="complete">
         UPDATE ingest_file
         SET status = #{status}, total_rows = #{totalRows}, ok_rows = #{okRows}, dup_rows = #{dupRows},

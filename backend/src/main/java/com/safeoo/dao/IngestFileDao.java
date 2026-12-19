@@ -35,6 +35,9 @@ public interface IngestFileDao {
 
     int markFailed(@Param("fileId") long fileId, @Param("message") String message);
 
+    /** 완료된 파일 순번과 원장 발생 시각으로 사업장 수신 상태를 갱신한다. */
+    void refreshSiteFeed(@Param("siteId") int siteId);
+
     int complete(@Param("fileId") long fileId, @Param("status") String status, @Param("totalRows") int totalRows,
                  @Param("okRows") int okRows, @Param("dupRows") int dupRows, @Param("errorRows") int errorRows);
 }
