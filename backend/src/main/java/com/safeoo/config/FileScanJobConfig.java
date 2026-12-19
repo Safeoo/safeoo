@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import com.safeoo.batch.FailureCauseListener;
 import com.safeoo.batch.ingest.IngestFileMover;
 import com.safeoo.batch.tasklet.FileScanTasklet;
 import com.safeoo.dao.IngestFileDao;
@@ -23,7 +24,7 @@ public class FileScanJobConfig {
 
     @Bean
     Job fileScanJob(JobRepository jobRepository, Step scanStep) {
-        return new JobBuilder(JOB_NAME, jobRepository).start(scanStep).build();
+        return new JobBuilder(JOB_NAME, jobRepository).listener(new FailureCauseListener()).start(scanStep).build();
     }
 
     @Bean

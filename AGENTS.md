@@ -85,6 +85,8 @@
 - 패키지는 `PROJECT_SPEC.md` §11의 계층형(`config`, `scheduler`, `batch`, `pdf`, `ai`, `domain`, `dao`, `service`, `controller`). 명세와 같은 용어를 쓴다.
 - 거래 적재는 SQL 중심(`ON CONFLICT`, `RETURNING`), LOT 추적·대시보드·재고 조회는 SQL → DTO.
 - 거래 8종은 enum `TxnType`에 부호·규칙. 상태는 enum의 허용 전이 표 + `transitTo(next)`, 불가능한 전이는 예외, API에서는 409.
+- 새 API는 `config/ApiAccessRules`에 역할과 함께 등록한다(등록하지 않은 `/api/**`는 관리자도 403). 권한은 `PROJECT_SPEC.md` §10.2 표를 따르고 `ApiAccessRulesTest`에 같은 행을 추가한다.
+- 화면은 `frontend/`(Vue 3). API는 `src/api/client.js`의 `api()`로만 부르고(fetch 직접 호출 금지), 메뉴·화면 권한은 `src/auth/roles.js`, 화면 컴포넌트 등록은 `src/router.js`의 `screens`.
 - 외부 데이터(I0490, LLM 응답)는 변환 클래스 한 곳에서만 바꾼다. AI 기능은 인터페이스 + AI 구현 / AI 꺼짐 구현 / 테스트 가짜.
 - 금지: 구현이 하나뿐인 인터페이스(외부 API·LLM·시간·파일 경계와 MyBatis 매퍼는 예외), `BaseService`·제네릭 `BaseDao`, 이유를 한 줄로 설명 못 하는 패턴.
 - 테스트: 단위는 Spring 없는 JUnit 5, DB 테스트는 실제 PostgreSQL(H2 등 메모리 DB 금지), 실제 외부 API 호출 금지, 시간은 `Clock` 주입.
@@ -104,16 +106,21 @@
 
 ## 7. 실행·빌드·테스트
 
-필요한 것: JDK 17, Docker Desktop. 버전: Spring Boot 4.1, Spring Batch 6, PostgreSQL 18. Spring Batch 5 예제 코드를 그대로 쓰지 않는다(API가 일부 다르다).
+필요한 것: JDK 17, Docker Desktop, Node.js 22 이상. 버전: Spring Boot 4.1, Spring Batch 6, PostgreSQL 18. Spring Batch 5 예제 코드를 그대로 쓰지 않는다(API가 일부 다르다).
 
 **처음 한 번**
-1. 루트에서 `.env.example`을 `.env`로 복사하고 `DB_PASSWORD`, `DB_ADMIN_PASSWORD`를 채운다. 나머지는 기본값 그대로 쓴다.
+1. 루트에서 `.env.example`을 `.env`로 복사하고 `DB_PASSWORD`, `DB_ADMIN_PASSWORD`를 채운다. 화면 로그인이 필요하면 `DEMO_USER_PASSWORD`도 채운다(앱 시작 때 `inventory`·`quality`·`admin` 계정을 이 비밀번호로 만든다). 나머지는 기본값 그대로 쓴다.
 2. 루트에서 `docker compose up -d`. `docker compose ps`에서 `healthy`가 되면 준비된 것이다.
 
 **실행** (`backend/`에서, Windows PowerShell은 `.\gradlew.bat`)
 - 앱 실행: `./gradlew bootRun` → http://localhost:8080/actuator/health 가 `UP`
 - 빌드(테스트 포함): `./gradlew build`
 - 테스트만: `./gradlew test`. 테스트는 떠 있는 Docker DB를 쓴다(H2 금지). DB가 꺼져 있으면 연결 거부로 실패한다.
+
+**화면** (`frontend/`에서, 처음 한 번 `npm install`)
+- 개발: 백엔드를 띄운 채 `npm run dev` → http://localhost:5173 (`/api`는 8080으로 넘긴다)
+- 테스트: `npm test`
+- 빌드: `npm run build` → `backend/src/main/resources/static/`에 생성(커밋하지 않음). 이후 http://localhost:8080 에서 화면이 열린다.
 
 **DB**
 - 접속: `docker compose exec db psql -U safeoo_app -d safeoo`

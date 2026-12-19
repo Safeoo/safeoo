@@ -1,0 +1,33 @@
+:root {
+  font-family: system-ui, -apple-system, 'Malgun Gothic', sans-serif;
+  color: #1f2328;
+  background: #f6f7f9;
+  --line: #d8dde3;
+  --accent: #1f6feb;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--accent); text-decoration: none; }
+h1 { font-size: 1.4rem; margin: 0 0 1rem; }
+button { font: inherit; padding: 0.4rem 0.9rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+input { font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
+.muted { color: #656d76; }
+.error { color: #cf222e; margin: 0; }
+
+.app-header { display: flex; align-items: center; gap: 1.5rem; padding: 0.6rem 1.5rem; background: #fff; border-bottom: 1px solid var(--line); }
+.app-header .brand { font-weight: 700; color: inherit; }
+.app-header nav { display: flex; flex-wrap: wrap; gap: 1rem; flex: 1; }
+.app-header nav a { color: #444c56; }
+.app-header nav a.router-link-exact-active { color: var(--accent); font-weight: 600; }
+.app-header .user { display: flex; align-items: center; gap: 0.75rem; white-space: nowrap; }
+
+.page { padding: 1.5rem; }
+.bare { min-height: 100vh; display: grid; place-items: center; }
+
+.login { width: 320px; display: grid; gap: 0.9rem; padding: 2rem; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.login label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
+.login button { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+.card { display: grid; gap: 0.4rem; padding: 1rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; color: inherit; }

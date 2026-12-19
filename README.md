@@ -42,7 +42,7 @@
 | Database | PostgreSQL 18, Flyway |
 | AI | Spring AI (OpenAI 호환) |
 | PDF | Openhtmltopdf, Jsoup |
-| Frontend | HTML, CSS, JavaScript (fetch) |
+| Frontend | Vue 3, Vite |
 | 데이터 생성 | Python 3.11 (가상 사업장 데이터 시뮬레이터) |
 | 실행 환경 | Docker Compose |
 
@@ -80,6 +80,7 @@ safeoo/
 │   ├── tasks/               담당별 현재 작업
 │   └── logs/                담당별 개발 기록
 ├── backend/                 Spring Boot 애플리케이션
+├── frontend/                Vue 3 화면 (빌드 결과를 backend가 제공)
 ├── simulator/               가상 사업장 데이터 생성기 (마스터 생성, 거래 생성은 예정)
 ├── docker/                  PostgreSQL 초기화 스크립트(앱 계정)
 └── docker-compose.yml       PostgreSQL
@@ -87,14 +88,17 @@ safeoo/
 
 ## 실행 방법
 
-JDK 17과 Docker Desktop이 필요합니다.
+JDK 17, Docker Desktop, Node.js 22 이상이 필요합니다.
 
 ```bash
-cp .env.example .env          # DB_PASSWORD, DB_ADMIN_PASSWORD 채우기
+cp .env.example .env          # DB_PASSWORD, DB_ADMIN_PASSWORD, DEMO_USER_PASSWORD 채우기
 docker compose up -d          # PostgreSQL 18
 cd backend
 ./gradlew bootRun             # http://localhost:8080/actuator/health
 ./gradlew test                # 테스트 (Docker DB 사용)
+cd ../frontend
+npm install
+npm run dev                   # http://localhost:5173 (백엔드를 띄운 채)
 ```
 
 자세한 명령은 [AGENTS.md](AGENTS.md) §7에 있습니다.
