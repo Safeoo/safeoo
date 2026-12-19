@@ -1,5 +1,6 @@
 package com.safeoo.controller.inventory;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,9 +19,10 @@ import com.safeoo.dao.inventory.InventoryMapper.LotBalance;
 import com.safeoo.service.inventory.InventoryQueryService;
 import com.safeoo.service.inventory.InventoryQueryService.Page;
 import com.safeoo.service.inventory.InventoryQueryService.Summary;
+import com.safeoo.service.inventory.InventoryQueryService.Transfer;
 
 @RestController
-@RequestMapping("/api/inventory")
+@RequestMapping("/api")
 public class InventoryController {
     private final InventoryQueryService service;
 
@@ -28,7 +30,7 @@ public class InventoryController {
         this.service = service;
     }
 
-    @GetMapping
+    @GetMapping("/inventory")
     public Page<LotBalance> lots(@RequestParam(name = "siteCode", required = false) String siteCode,
                                  @RequestParam(name = "itemCode", required = false) String itemCode,
                                  @RequestParam(name = "lotNo", required = false) String lotNo,
@@ -39,7 +41,7 @@ public class InventoryController {
         return service.lots(new Filter(siteCode, itemCode, lotNo, includeZero), page, size);
     }
 
-    @GetMapping("/summary")
+    @GetMapping("/inventory/summary")
     public Page<Summary> summary(@RequestParam("groupBy") String groupBy,
                                  @RequestParam(name = "siteCode", required = false) String siteCode,
                                  @RequestParam(name = "itemCode", required = false) String itemCode,
@@ -51,6 +53,19 @@ public class InventoryController {
             throw new InvalidParameter("groupBy", "site 또는 item을 입력하세요.");
         }
         return service.summary(new Filter(siteCode, itemCode, null, includeZero), "site".equals(groupBy), page, size);
+    }
+
+    @GetMapping("/transfers")
+    public Page<Transfer> transfers(@RequestParam(name = "status", defaultValue = "MISMATCH,OVERDUE") String status,
+                                    @RequestParam(name = "siteCode", required = false) String siteCode,
+                                    @RequestParam(name = "page", defaultValue = "0") int page,
+                                    @RequestParam(name = "size", defaultValue = "50") int size) {
+        validatePage(page, size);
+        var statuses = Arrays.stream(status.split(",", -1)).map(String::trim).distinct().toList();
+        if (statuses.stream().anyMatch(value -> !"MISMATCH".equals(value) && !"OVERDUE".equals(value))) {
+            throw new InvalidParameter("status", "MISMATCH 또는 OVERDUE를 입력하세요.");
+        }
+        return service.transfers(siteCode, statuses, page, size);
     }
 
     private static void validatePage(int page, int size) {
