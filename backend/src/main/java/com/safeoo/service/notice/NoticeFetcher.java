@@ -51,20 +51,25 @@ public class NoticeFetcher {
      */
     public FetchResult fetch(LocalDate changedSince) {
         List<RecallNotice> notices = new ArrayList<>();
+        Map<String, String> rawJson = new LinkedHashMap<>();
         int receivedRows = 0;
         int start = 1;
         for (int page = 1; page <= MAX_PAGES; page++) {
             I0490Page result = client.fetch(start, start + pageSize - 1, changedSince);
             if (result.isNoData()) {
-                return new FetchResult(dedupe(notices), receivedRows, page);
+                return new FetchResult(dedupe(notices), receivedRows, page, rawJson);
             }
             if (!result.isOk()) {
                 throw new I0490ApiException(result.resultCode(), result.message());
             }
             receivedRows += result.rows().size();
-            result.rows().forEach(row -> notices.add(I0490NoticeMapper.toNotice(row)));
+            result.rows().forEach(row -> {
+                RecallNotice notice = I0490NoticeMapper.toNotice(row);
+                notices.add(notice);
+                rawJson.put(notice.rtrvldsuseSeq(), I0490NoticeMapper.toRawJson(row));
+            });
             if (result.rows().size() < pageSize) {
-                return new FetchResult(dedupe(notices), receivedRows, page);
+                return new FetchResult(dedupe(notices), receivedRows, page, rawJson);
             }
             start += pageSize;
         }
@@ -85,6 +90,16 @@ public class NoticeFetcher {
      * @param receivedRows 받은 행 수(수집 건수 지표, §8.5)
      * @param pages 호출한 페이지 수
      */
-    public record FetchResult(List<RecallNotice> notices, int receivedRows, int pages) {
+    /** @param rawJsonBySeq 공고별 원문 JSON. 같은 공고가 여러 번 오면 {@code notices}와 같이 나중 행 */
+    public record FetchResult(List<RecallNotice> notices, int receivedRows, int pages, Map<String, String> rawJsonBySeq) {
+
+        public FetchResult {
+            notices = List.copyOf(notices);
+            rawJsonBySeq = Map.copyOf(rawJsonBySeq);
+        }
+
+        public String rawJson(String rtrvldsuseSeq) {
+            return rawJsonBySeq.get(rtrvldsuseSeq);
+        }
     }
 }

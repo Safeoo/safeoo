@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.IngestErrorDao">
+
+    <insert id="insert">
+        INSERT INTO ingest_error (file_id, line_no, raw_line, error_code, message, status)
+        VALUES (#{fileId}, #{lineNo}, #{rawLine,jdbcType=VARCHAR}, #{errorCode}, #{message,jdbcType=VARCHAR}, 'OPEN')
+    </insert>
+
+    <select id="countByFile" resultType="_int">
+        SELECT count(*) FROM ingest_error WHERE file_id = #{fileId}
+    </select>
+</mapper>

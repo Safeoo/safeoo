@@ -58,4 +58,4 @@
 - 검증 시나리오: `PROJECT_SPEC.md` §12.3 중 동일 파일 재전달, 동일 거래 ID(같은/다른 내용), seq 누락, 잘못된 값, `.done` 누락.
 
 ## 다음 작업
-- ⑨ 3-1 기본 Batch 적재 — PR #17 검수 중
+- 대량 생성기(`simulator/generate_bulk.py`, 100만 행) → `baseline-3-1`로 기준선 측정 → ⑫ 3-4 처리 안정성

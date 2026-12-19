@@ -19,6 +19,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import tools.jackson.databind.json.JsonMapper;
+
 import com.safeoo.domain.notice.DateRange;
 import com.safeoo.domain.notice.RecallNotice;
 
@@ -49,6 +51,8 @@ public final class I0490NoticeMapper {
 
     private static final char FIELD_SEPARATOR = '\u001F';
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     private I0490NoticeMapper() {
     }
 
@@ -73,6 +77,19 @@ public final class I0490NoticeMapper {
                 blankToNull(row.rtrvlGrdcdNm()),
                 createdAt(row.cretDtm()),
                 contentHash(row));
+    }
+
+    /** 원문 행을 I0490 필드명 그대로 JSON으로. {@code recall_notice.raw_json}에 저장한다 */
+    public static String toRawJson(I0490Row row) {
+        return JSON.writeValueAsString(row);
+    }
+
+    /**
+     * 저장한 원문({@code raw_json})에서 공고를 다시 만든다. 규칙 매칭·AI 요약 Step이 DB에서 공고를 읽을 때 쓴다.
+     * 수집 때와 같은 변환을 거치므로 바코드·날짜 범위·해시가 수집 때와 같다.
+     */
+    public static RecallNotice fromRawJson(String rawJson) {
+        return toNotice(JSON.readValue(rawJson, I0490Row.class));
     }
 
     /** 바코드 원문에서 규칙 매칭(§7.4 ①)에 쓸 값만 뽑는다. 순서 유지, 중복 제거 */

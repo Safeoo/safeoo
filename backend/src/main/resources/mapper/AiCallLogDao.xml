@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.AiCallLogDao">
+
+    <insert id="insert">
+        INSERT INTO ai_call_log (purpose, prompt_id, prompt_version, model, ref_type, ref_id, request_json,
+                                 response_json, latency_ms, status, error, created_at)
+        VALUES (#{purpose}, #{promptId}, #{promptVersion,jdbcType=VARCHAR}, #{model,jdbcType=VARCHAR}, #{refType},
+                #{refId,jdbcType=BIGINT}, CAST(#{requestJson,jdbcType=VARCHAR} AS jsonb),
+                CAST(#{responseJson,jdbcType=VARCHAR} AS jsonb), #{latencyMs,jdbcType=INTEGER}, #{status},
+                #{error,jdbcType=VARCHAR}, LOCALTIMESTAMP)
+    </insert>
+</mapper>
