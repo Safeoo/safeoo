@@ -17,6 +17,12 @@ logs/
 target/
 build/
 .gradle/
+# 프론트 빌드 결과는 npm run build가 여기로 만든다(커밋하지 않음)
+/backend/src/main/resources/static/
+/backend/bin/
+
+# Node (frontend)
+node_modules/
 
 # IDE
 .idea/
