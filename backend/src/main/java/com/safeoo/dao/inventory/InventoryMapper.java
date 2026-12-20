@@ -78,6 +78,39 @@ public interface InventoryMapper {
     long countByExpiry(@Param("filter") Filter filter, @Param("baseDate") LocalDate baseDate,
                        @Param("days") int days, @Param("expired") boolean expired);
 
+    String MOVEMENT_SCOPE = """
+            FROM inventory_txn t
+            JOIN site s ON s.site_id = t.site_id
+            JOIN lot l ON l.lot_id = t.lot_id
+            JOIN item i ON i.item_id = l.item_id
+            <where>
+              <if test="filter.siteCode != null">AND s.site_code = #{filter.siteCode}</if>
+              <if test="filter.lotNo != null">AND l.lot_no = #{filter.lotNo}</if>
+              <if test="filter.fromInclusive != null">AND t.occurred_at &gt;= #{filter.fromInclusive}</if>
+              <if test="filter.toExclusive != null">AND t.occurred_at &lt; #{filter.toExclusive}</if>
+            </where>
+            """;
+
+    @Select("<script>" + """
+            SELECT t.txn_id, t.source_txn_id, s.site_code, i.item_code, l.lot_id, l.lot_no,
+                   t.txn_type, t.qty_delta, i.unit, t.occurred_at
+            """ + MOVEMENT_SCOPE + """
+            ORDER BY t.occurred_at DESC, t.txn_id DESC
+            LIMIT #{limit} OFFSET #{offset}
+            </script>
+            """)
+    List<MovementRow> findMovements(@Param("filter") MovementFilter filter,
+                                    @Param("limit") int limit, @Param("offset") long offset);
+
+    @Select("<script> SELECT COUNT(*) AS total, MAX(t.ingested_at) AS data_as_of "
+            + MOVEMENT_SCOPE + "</script>")
+    MovementMetadata movementMetadata(@Param("filter") MovementFilter filter);
+
+    record MovementFilter(String siteCode, String lotNo, LocalDateTime fromInclusive, LocalDateTime toExclusive) {}
+    record MovementRow(long txnId, String sourceTxnId, String siteCode, String itemCode, long lotId,
+                       String lotNo, String txnType, BigDecimal qtyDelta, String unit, LocalDateTime occurredAt) {}
+    record MovementMetadata(long total, LocalDateTime dataAsOf) {}
+
     record Filter(String siteCode, String itemCode, String lotNo, boolean includeZero) {}
     record LotBalance(String siteCode, String itemCode, String itemName, long lotId, String lotNo,
                       BigDecimal qty, String unit, LocalDate mfgDate, LocalDate expiryDate) {}

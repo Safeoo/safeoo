@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.safeoo.dao.inventory.InventoryMapper;
 import com.safeoo.dao.inventory.InventoryMapper.Filter;
 import com.safeoo.dao.inventory.InventoryMapper.LotBalance;
+import com.safeoo.dao.inventory.InventoryMapper.MovementFilter;
 
 @Service
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -57,10 +58,28 @@ public class InventoryQueryService {
                 page, size, mapper.countByExpiry(filter, effectiveDate, days, expired), asOf(filter));
     }
 
-    private OffsetDateTime asOf(Filter filter) {
-        LocalDateTime updatedAt = mapper.findDataAsOf(filter);
-        return updatedAt == null ? null : updatedAt.atZone(KST).toOffsetDateTime();
+    public Page<Movement> movements(String siteCode, String lotNo, LocalDate from, LocalDate to,
+                                    int page, int size) {
+        var filter = new MovementFilter(siteCode, lotNo, from == null ? null : from.atStartOfDay(),
+                to == null ? null : to.plusDays(1).atStartOfDay());
+        var content = mapper.findMovements(filter, size, (long) page * size).stream()
+                .map(row -> new Movement(row.txnId(), row.sourceTxnId(), row.siteCode(), row.itemCode(),
+                        row.lotId(), row.lotNo(), row.txnType(), row.qtyDelta(), row.unit(), inKst(row.occurredAt())))
+                .toList();
+        var metadata = mapper.movementMetadata(filter);
+        return new Page<>(content, page, size, metadata.total(), inKst(metadata.dataAsOf()));
     }
+
+    private OffsetDateTime asOf(Filter filter) {
+        return inKst(mapper.findDataAsOf(filter));
+    }
+
+    private static OffsetDateTime inKst(LocalDateTime timestamp) {
+        return timestamp == null ? null : timestamp.atZone(KST).toOffsetDateTime();
+    }
+
+    public record Movement(long txnId, String sourceTxnId, String siteCode, String itemCode, long lotId,
+                           String lotNo, String txnType, BigDecimal qtyDelta, String unit, OffsetDateTime occurredAt) {}
 
     public record Page<T>(List<T> content, int page, int size, long total, OffsetDateTime dataAsOf) {}
     public record Summary(String code, Map<String, BigDecimal> qtyByUnit) {}
