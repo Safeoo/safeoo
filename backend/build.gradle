@@ -17,6 +17,17 @@ repositories {
 	mavenCentral()
 }
 
+// Spring AI 2.0.x: Spring Boot 4.0·4.1 지원 (2.1은 Boot 4.2 기준). PROJECT_SPEC §10.7
+ext {
+	set('springAiVersion', '2.0.3')
+}
+
+dependencyManagement {
+	imports {
+		mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
+	}
+}
+
 dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-batch-jdbc'
@@ -26,6 +37,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.1.0'
+	implementation 'org.springframework.ai:spring-ai-starter-model-openai'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-batch-jdbc-test'
