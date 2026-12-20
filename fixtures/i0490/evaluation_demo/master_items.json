@@ -1,0 +1,193 @@
+{
+  "demo_notice": "가상 데이터(시연용). 실제 업체의 품목·거래와 무관하며 별도 평가 DB에서 사용한다.",
+  "items": [
+    {
+      "item_code": "M0490",
+      "item_type": "MATERIAL",
+      "name": "가상 생산 공통 원재료",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-P001",
+      "item_code": "P0381",
+      "item_type": "PRODUCT",
+      "name": "에이밸런스",
+      "unit": "EA",
+      "barcode": "8809292031349",
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-P002",
+      "item_code": "P0382",
+      "item_type": "PRODUCT",
+      "name": "흑돼지 고추전복롤카츠",
+      "unit": "EA",
+      "barcode": null,
+      "report_no": "2021062274434"
+    },
+    {
+      "demo_code": "DEMO-M001",
+      "item_code": "M0381",
+      "item_type": "MATERIAL",
+      "name": "돼지갈비 양념육",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M002",
+      "item_code": "M0382",
+      "item_type": "MATERIAL",
+      "name": "브로콜리 혼합 냉동",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-P003",
+      "item_code": "P0383",
+      "item_type": "PRODUCT",
+      "name": "천미 조선된장",
+      "unit": "EA",
+      "barcode": "8803886720256",
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-P004",
+      "item_code": "P0384",
+      "item_type": "PRODUCT",
+      "name": "오직자연만담은 한우미역국",
+      "unit": "EA",
+      "barcode": "8809060041440",
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-P005",
+      "item_code": "P0385",
+      "item_type": "PRODUCT",
+      "name": "복숭아아이스티",
+      "unit": "EA",
+      "barcode": "8801052018362",
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-P006",
+      "item_code": "P0386",
+      "item_type": "PRODUCT",
+      "name": "비오클",
+      "unit": "EA",
+      "barcode": "8809666182479",
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-P007",
+      "item_code": "P0387",
+      "item_type": "PRODUCT",
+      "name": "오직자연만담은유정란계란북엇국",
+      "unit": "EA",
+      "barcode": null,
+      "report_no": "20110358180114"
+    },
+    {
+      "demo_code": "DEMO-P008",
+      "item_code": "P0388",
+      "item_type": "PRODUCT",
+      "name": "오직자연만담은 시래기된장국",
+      "unit": "EA",
+      "barcode": null,
+      "report_no": "20110358180113"
+    },
+    {
+      "demo_code": "DEMO-P009",
+      "item_code": "P0389",
+      "item_type": "PRODUCT",
+      "name": "산초향미유",
+      "unit": "EA",
+      "barcode": null,
+      "report_no": "20080342275430"
+    },
+    {
+      "demo_code": "DEMO-P010",
+      "item_code": "P0390",
+      "item_type": "PRODUCT",
+      "name": "남도메주",
+      "unit": "EA",
+      "barcode": null,
+      "report_no": "2012052004612"
+    },
+    {
+      "demo_code": "DEMO-M003",
+      "item_code": "M0383",
+      "item_type": "MATERIAL",
+      "name": "체타이 두리안 디저트",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M004",
+      "item_code": "M0384",
+      "item_type": "MATERIAL",
+      "name": "더빼네 샤인 머스캣 풍미",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M005",
+      "item_code": "M0385",
+      "item_type": "MATERIAL",
+      "name": "청자골 싱싱 두부",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M006",
+      "item_code": "M0386",
+      "item_type": "MATERIAL",
+      "name": "밀양 아리랑 탁주",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M007",
+      "item_code": "M0387",
+      "item_type": "MATERIAL",
+      "name": "코코아 분말",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M008",
+      "item_code": "M0388",
+      "item_type": "MATERIAL",
+      "name": "찬이네 배·도라지 주스",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M009",
+      "item_code": "M0389",
+      "item_type": "MATERIAL",
+      "name": "데친 고사리 선별품",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    },
+    {
+      "demo_code": "DEMO-M010",
+      "item_code": "M0390",
+      "item_type": "MATERIAL",
+      "name": "황새치 뱃살",
+      "unit": "KG",
+      "barcode": null,
+      "report_no": null
+    }
+  ]
+}

@@ -1,42 +1,30 @@
 # 찬솔 작업
 
-> 담당자가 수시로 갱신한다. 현재 작업과 다음 작업만 둔다. · 갱신: 2026-12-15
+> 담당자가 수시로 갱신한다. 현재 작업과 다음 작업만 둔다. · 갱신: 2026-12-17
 > 안정성 축: **장애 복구** (멈추거나 실패했을 때 정상 상태로 돌아오는가)
 
 ## 현재 작업
-F05-01·F05-03 공고 수집·규칙 매칭: DB 없는 부분 (12-15)
+F05-01·F06-01 DB 연결: `recallNoticeJob`(수집 → 규칙 매칭 → AI 요약)과 공고·AI 장애 복구 테스트 (12-17)
 
 ## 참고할 명세
-- `PROJECT_SPEC.md`
-  - §8.5 I0490 외부 데이터 계약 (값 품질, 페이지 루프 종료 조건)
-  - §10.7 외부 연동 설정
-  - §7.4 회수·AI 정책 (매칭 우선순위)
-  - §8.3 `recall_notice`, `match_candidate`
-  - F05-01, F05-03
-- `docs/CONVENTIONS.md` §2.4 외부 데이터 변환, §2.6 금지(외부 경계 예외), §3.2 외부 API
+- `PROJECT_SPEC.md` §7.4 회수·AI 정책, §10.3 `recallNoticeJob`, §10.4 AI-SUM, F05-01·F05-03·F06-01·F06-06
+- `docs/RECOVERY_SCENARIOS.md` RC-11~16, RC-21~23, RC-26
 
 ## 선행 조건
-- ⑤ 환경 구축 merge (완료, PR #9)
-- ⑥ DDL(예원)은 아직 → 오늘은 DB를 쓰지 않는 부분만 한다
+- ⑥ DDL(#13) merge됨. F06-01 요약(#15) 위에 쌓아서 작업한다.
+- ⑪ 3-3(거래 적재 RC-01~09)은 ⑨(#17, 윤수)가 아직 merge 전이라 뒤로 미룸
 
 ## 구현 범위
-- `I0490Client` → `HttpI0490Client`(RestClient) / `FixtureI0490Client`(`fixtures/i0490/responses.json`), 설정 `safeoo.i0490.*`
-- `I0490NoticeMapper`: 빈 값 정리, 바코드 분리, 제조일자·소비기한 날짜 범위, `CRET_DTM`, 내용 해시
-- `NoticeFetcher`: 페이지 루프(받은 행 수 < 페이지 크기 또는 INFO-200이면 종료), 결과 코드별 실패, 자연키 중복 제거
-- `NoticeRuleMatcher`: 바코드 → 품목제조보고번호 정확 일치. 품목 조회는 `ItemFinder`(⑥ 후 MyBatis 매퍼가 구현)
-- `backend/settings.gradle` JDK 17 toolchain 자동 설치
+- DAO: `RecallNoticeDao`(자연키 upsert, 상태 갱신), `MatchCandidateDao`, `ItemDao`(`ItemFinder` 구현), `AiCallLogDao`
+- `recallNoticeJob(runDate)`: noticeFetchStep(수집·반영 한 트랜잭션) → ruleMatchStep → aiSummaryStep(Chunk 10)
+- `RecallNoticeService`: 실패한 날짜는 재시작, 완료된 날짜는 `rerunAt`으로 새 실행
+- `ai_status`: `AI_FAILED` 3번째면 `MANUAL_REQUIRED`
 
 ## 완료 기준
-- 단위 테스트 통과(실제 I0490 호출 없음, fixture 사용)
-- 인증키가 예외 메시지·스택에 남지 않는다
-- 검수: 윤수(페이지 루프·타임아웃), 예원(내용 해시 대상, 자연키)
-
-## 안정성 축 관련
-- 장애 복구(찬솔): I0490 실패는 재시도 없이 Step 실패 → 같은 runDate로 재시작(RC-11·RC-12). INFO-700도 실패로 본다.
-- 처리 안정성(윤수): 페이지 크기 1~1000, 무한 루프 방지(50페이지), 연결 5s·읽기 30s
-- 데이터 정합성(예원): 내용 해시는 원문 19개 필드 고정 순서. 순서를 바꾸면 모든 공고가 "변경"으로 잡힌다
+- 실제 PostgreSQL 통합 테스트로 RC-11~16, 21~23, 26 확인
+- 같은 날짜를 다시 돌려도 공고·후보·요약·LLM 호출이 늘지 않는다
 
 ## 다음 작업
-- ⑥ merge 후: `recallNoticeJob` fetchStep·upsertStep(`ON CONFLICT (rtrvldsuse_seq)` + 해시 비교로 `last_changed_at`), ruleMatchStep(`match_candidate` 저장), `ItemFinder` MyBatis 구현
-- F06-01 공고 AI 요약 Step (12-16), Spring AI 2.0.x
-- ⑪ 3-3 장애 복구: RC-01~09를 배치 통합 테스트로 (12-17)
+- 12-18: F06-02 AI 후보 매칭(Tool Calling) → aiMatchStep, `UNPROCESSED` 공고를 `AI_CANDIDATES`/`NO_MATCH`/`AI_FAILED`로
+- ⑨ merge 후: ⑪ 3-3 거래 적재 장애 복구 RC-01~09
+- 12-21: F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 화면

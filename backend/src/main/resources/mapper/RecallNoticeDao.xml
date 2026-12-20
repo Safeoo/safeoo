@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.RecallNoticeDao">
+
+    <resultMap id="upserted" type="com.safeoo.dao.RecallNoticeDao$UpsertedNotice">
+        <constructor>
+            <idArg column="notice_id" javaType="_long"/>
+            <arg column="inserted" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="stored" type="com.safeoo.dao.RecallNoticeDao$StoredNotice">
+        <constructor>
+            <idArg column="notice_id" javaType="_long"/>
+            <arg column="raw_json" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <!--
+        내용이 같으면 WHERE에 걸려 갱신도 반환도 없다. xmax = 0이면 이번에 INSERT된 행이다(PostgreSQL).
+        INSERT … RETURNING은 결과 행이 있어 select로 실행한다. 캐시를 쓰면 안 된다
+    -->
+    <select id="upsert" resultMap="upserted" flushCache="true" useCache="false">
+        INSERT INTO recall_notice (rtrvldsuse_seq, prdtnm, rtrvlprvns, bsshnm, brcdno, prdlst_report_no, mnfdt,
+                                   distbtmlmt, prdlst_type, rtrvl_grdcd_nm, cret_dtm, raw_json, content_hash,
+                                   first_seen_at, last_changed_at, match_status)
+        VALUES (#{rtrvldsuseSeq}, #{prdtnm,jdbcType=VARCHAR}, #{rtrvlprvns,jdbcType=VARCHAR},
+                #{bsshnm,jdbcType=VARCHAR}, #{brcdno,jdbcType=VARCHAR}, #{prdlstReportNo,jdbcType=VARCHAR},
+                #{mnfdt,jdbcType=VARCHAR}, #{distbtmlmt,jdbcType=VARCHAR}, #{prdlstType,jdbcType=VARCHAR},
+                #{rtrvlGrdcdNm,jdbcType=VARCHAR}, #{cretDtm,jdbcType=TIMESTAMP}, CAST(#{rawJson} AS jsonb),
+                #{contentHash}, LOCALTIMESTAMP, LOCALTIMESTAMP, 'UNPROCESSED')
+        ON CONFLICT (rtrvldsuse_seq) DO UPDATE SET
+            prdtnm = EXCLUDED.prdtnm, rtrvlprvns = EXCLUDED.rtrvlprvns, bsshnm = EXCLUDED.bsshnm,
+            brcdno = EXCLUDED.brcdno, prdlst_report_no = EXCLUDED.prdlst_report_no, mnfdt = EXCLUDED.mnfdt,
+            distbtmlmt = EXCLUDED.distbtmlmt, prdlst_type = EXCLUDED.prdlst_type,
+            rtrvl_grdcd_nm = EXCLUDED.rtrvl_grdcd_nm, cret_dtm = EXCLUDED.cret_dtm, raw_json = EXCLUDED.raw_json,
+            content_hash = EXCLUDED.content_hash, last_changed_at = LOCALTIMESTAMP,
+            match_status = 'UNPROCESSED', ai_summary = NULL, ai_status = NULL, ai_retry = 0
+        WHERE recall_notice.content_hash IS DISTINCT FROM EXCLUDED.content_hash
+        RETURNING notice_id, (xmax = 0) AS inserted
+    </select>
+
+    <select id="findByMatchStatus" resultMap="stored">
+        SELECT notice_id, raw_json::text AS raw_json
+        FROM recall_notice
+        WHERE match_status = #{matchStatus}
+        ORDER BY notice_id
+    </select>
+
+    <select id="findById" resultMap="stored">
+        SELECT notice_id, raw_json::text AS raw_json
+        FROM recall_notice
+        WHERE notice_id = #{noticeId}
+    </select>
+
+    <update id="updateMatchStatus">
+        UPDATE recall_notice SET match_status = #{matchStatus} WHERE notice_id = #{noticeId}
+    </update>
+
+    <select id="findIdsForAiSummary" resultType="long">
+        SELECT notice_id
+        FROM recall_notice
+        WHERE ai_status IS NULL OR ai_status = 'AI_FAILED'
+        ORDER BY notice_id
+    </select>
+
+    <update id="markSummarySuccess">
+        UPDATE recall_notice
+        SET ai_summary = CAST(#{summaryJson} AS jsonb), ai_status = 'SUCCESS'
+        WHERE notice_id = #{noticeId}
+    </update>
+
+    <select id="markSummaryFailed" resultType="string" flushCache="true" useCache="false">
+        UPDATE recall_notice
+        SET ai_retry = COALESCE(ai_retry, 0) + 1,
+            ai_status = CASE WHEN COALESCE(ai_retry, 0) + 1 &gt;= #{maxAttempts} THEN 'MANUAL_REQUIRED' ELSE 'AI_FAILED' END
+        WHERE notice_id = #{noticeId}
+        RETURNING ai_status
+    </select>
+</mapper>

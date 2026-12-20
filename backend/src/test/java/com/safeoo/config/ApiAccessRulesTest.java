@@ -34,11 +34,15 @@ import com.safeoo.service.auth.LoginUser;
 /**
  * 권한 매트릭스 (F08-02 인수 조건 "매트릭스 전 항목 테스트").
  * 기대값은 구현이 아니라 PROJECT_SPEC §10.2 엔드포인트 표의 "권한" 열에서 옮겼다.
- * 아직 컨트롤러가 없는 API는 404가 나오며, 여기서는 401·403이 아닌지(보안 필터를 통과했는지)만 본다.
+ * 보안 필터만 보면 되므로 컨트롤러는 띄우지 않는다(새 컨트롤러가 생겨도 이 테스트는 바뀌지 않는다). 통과한 요청은 404가 나오며, 여기서는 401·403이 아닌지(보안 필터를 통과했는지)만 본다.
  */
-@WebMvcTest
+@WebMvcTest(ApiAccessRulesTest.NoController.class)
 @Import({SecurityConfig.class, AppUserDetailsService.class})
 class ApiAccessRulesTest {
+
+    /** 어떤 컨트롤러에도 해당하지 않는 표시용 클래스 */
+    static class NoController {
+    }
 
     private static final Set<Role> ALL = Set.of(Role.values());
     private static final Set<Role> INV_QA_ADM = ALL;

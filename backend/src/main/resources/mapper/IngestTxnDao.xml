@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.IngestTxnDao">
+
+    <resultMap id="lotId" type="com.safeoo.dao.IngestTxnDao$LotId">
+        <constructor>
+            <idArg column="lot_id" javaType="_long"/>
+            <arg column="item_id" javaType="_int"/>
+            <arg column="lot_no" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="insertedTxn" type="com.safeoo.dao.IngestTxnDao$InsertedTxn">
+        <constructor>
+            <idArg column="txn_id" javaType="_long"/>
+            <arg column="site_id" javaType="_int"/>
+            <arg column="lot_id" javaType="_long"/>
+            <arg column="qty_delta" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="insertLots">
+        INSERT INTO lot (item_id, lot_no, origin_site_id, mfg_date, expiry_date)
+        VALUES
+        <foreach collection="lots" item="l" separator=",">
+            (#{l.itemId}, #{l.lotNo}, #{l.originSiteId}, #{l.mfgDate,jdbcType=DATE}, #{l.expiryDate,jdbcType=DATE})
+        </foreach>
+        ON CONFLICT (item_id, lot_no) DO NOTHING
+    </insert>
+
+    <select id="findLotIds" resultMap="lotId">
+        SELECT lot_id, item_id, lot_no
+        FROM lot
+        WHERE (item_id, lot_no) IN
+        <foreach collection="keys" item="k" open="(" separator="," close=")">
+            (#{k.itemId}, #{k.lotNo})
+        </foreach>
+    </select>
+
+    <!-- INSERT … RETURNING은 결과 행이 있어 select로 실행한다. 캐시를 쓰면 안 된다 -->
+    <select id="insertTxns" resultMap="insertedTxn" flushCache="true" useCache="false">
+        INSERT INTO inventory_txn (site_id, source_txn_id, txn_type, lot_id, qty_delta, counterparty_type,
+                                   counterparty_code, ref_no, occurred_at, file_id, content_hash, ingested_at)
+        VALUES
+        <foreach collection="txns" item="t" separator=",">
+            (#{t.siteId}, #{t.sourceTxnId}, #{t.txnType}, #{t.lotId}, #{t.qtyDelta},
+             #{t.counterpartyType,jdbcType=VARCHAR}, #{t.counterpartyCode,jdbcType=VARCHAR}, #{t.refNo,jdbcType=VARCHAR},
+             #{t.occurredAt}, #{t.fileId}, #{t.contentHash}, LOCALTIMESTAMP)
+        </foreach>
+        ON CONFLICT (site_id, source_txn_id) DO NOTHING
+        RETURNING txn_id, site_id, lot_id, qty_delta
+    </select>
+
+    <insert id="upsertBalances">
+        INSERT INTO inventory_balance (site_id, lot_id, qty, last_txn_id, updated_at)
+        VALUES
+        <foreach collection="deltas" item="d" separator=",">
+            (#{d.siteId}, #{d.lotId}, #{d.qtyDelta}, #{d.lastTxnId}, LOCALTIMESTAMP)
+        </foreach>
+        ON CONFLICT (site_id, lot_id) DO UPDATE
+        SET qty = inventory_balance.qty + EXCLUDED.qty,
+            last_txn_id = GREATEST(inventory_balance.last_txn_id, EXCLUDED.last_txn_id),
+            updated_at = EXCLUDED.updated_at
+    </insert>
+</mapper>

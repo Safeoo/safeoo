@@ -1,0 +1,65 @@
+{
+  "demo_notice": "가상 데이터(시연용).",
+  "receipts": [
+    {
+      "supplier_item_name": "양념돼지갈비",
+      "item_code": "M0381",
+      "lot_no": "M0381-20261216-01",
+      "receipt_txn_id": "F01-T990000008"
+    },
+    {
+      "supplier_item_name": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+      "item_code": "M0382",
+      "lot_no": "M0382-20261216-01",
+      "receipt_txn_id": "F01-T990000009"
+    },
+    {
+      "supplier_item_name": "째타이(che thai sau rieng)",
+      "item_code": "M0383",
+      "lot_no": "M0383-20261216-01",
+      "receipt_txn_id": "F01-T990000034"
+    },
+    {
+      "supplier_item_name": "더 빼네 샤인머스캣맛",
+      "item_code": "M0384",
+      "lot_no": "M0384-20261216-01",
+      "receipt_txn_id": "F01-T990000035"
+    },
+    {
+      "supplier_item_name": "청자골싱싱두부",
+      "item_code": "M0385",
+      "lot_no": "M0385-20261216-01",
+      "receipt_txn_id": "F01-T990000036"
+    },
+    {
+      "supplier_item_name": "밀양아리랑막걸리",
+      "item_code": "M0386",
+      "lot_no": "M0386-20261216-01",
+      "receipt_txn_id": "F01-T990000037"
+    },
+    {
+      "supplier_item_name": "코코아파우더",
+      "item_code": "M0387",
+      "lot_no": "M0387-20261216-01",
+      "receipt_txn_id": "F01-T990000038"
+    },
+    {
+      "supplier_item_name": "찬이네 도라지배즙",
+      "item_code": "M0388",
+      "lot_no": "M0388-20261216-01",
+      "receipt_txn_id": "F01-T990000039"
+    },
+    {
+      "supplier_item_name": "선별 데침고사리",
+      "item_code": "M0389",
+      "lot_no": "M0389-20261216-01",
+      "receipt_txn_id": "F01-T990000040"
+    },
+    {
+      "supplier_item_name": "황새치 복육",
+      "item_code": "M0390",
+      "lot_no": "M0390-20261216-01",
+      "receipt_txn_id": "F01-T990000041"
+    }
+  ]
+}
