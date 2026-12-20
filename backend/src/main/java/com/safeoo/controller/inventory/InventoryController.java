@@ -56,6 +56,27 @@ public class InventoryController {
         return service.summary(new Filter(siteCode, itemCode, null, includeZero), "site".equals(groupBy), page, size);
     }
 
+    @GetMapping("/expiring")
+    public Page<LotBalance> expiring(@RequestParam(name = "siteCode", required = false) String siteCode,
+                                     @RequestParam(name = "baseDate", required = false)
+                                     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate baseDate,
+                                     @RequestParam(name = "days", defaultValue = "30") int days,
+                                     @RequestParam(name = "status", defaultValue = "EXPIRING") String status,
+                                     @RequestParam(name = "page", defaultValue = "0") int page,
+                                     @RequestParam(name = "size", defaultValue = "50") int size) {
+        validatePage(page, size);
+        if (days < 0) {
+            throw new InvalidParameter("days", "0 이상이어야 합니다.");
+        }
+        if (!"EXPIRING".equals(status) && !"EXPIRED".equals(status)) {
+            throw new InvalidParameter("status", "EXPIRING 또는 EXPIRED를 입력하세요.");
+        }
+        if (baseDate != null && (baseDate.getYear() < 1 || baseDate.getYear() > 9999)) {
+            throw new InvalidParameter("baseDate", "연도는 0001 이상 9999 이하여야 합니다.");
+        }
+        return service.byExpiry(siteCode, baseDate, days, "EXPIRED".equals(status), page, size);
+    }
+
     @GetMapping("/movements")
     public Page<Movement> movements(@RequestParam(name = "siteCode", required = false) String siteCode,
                                      @RequestParam(name = "lotNo", required = false) String lotNo,

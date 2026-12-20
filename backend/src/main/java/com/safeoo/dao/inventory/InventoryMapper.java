@@ -21,16 +21,27 @@ public interface InventoryMapper {
               <if test="filter.itemCode != null">AND i.item_code = #{filter.itemCode}</if>
               <if test="filter.lotNo != null">AND l.lot_no = #{filter.lotNo}</if>
             """;
-    String VISIBLE_BALANCES = FROM_BALANCES + """
+    String NONZERO_FILTER = """
               <if test="!filter.includeZero">AND b.qty != 0</if>
+            """;
+    String VISIBLE_BALANCES = FROM_BALANCES + NONZERO_FILTER + "</where>";
+    String EXPIRY_FILTER = FROM_BALANCES + NONZERO_FILTER + """
+              <choose>
+                <when test="expired">AND l.expiry_date &lt; #{baseDate}</when>
+                <otherwise>
+                  AND l.expiry_date &gt;= #{baseDate}
+                  AND l.expiry_date - #{baseDate} &lt;= #{days}
+                </otherwise>
+              </choose>
             </where>
+            """;
+    String LOT_COLUMNS = """
+            SELECT s.site_code, i.item_code, i.name AS item_name, l.lot_id, l.lot_no,
+                   b.qty, i.unit, l.mfg_date, l.expiry_date
             """;
     String GROUP_KEY = "<choose><when test='bySite'>s.site_code</when><otherwise>i.item_code</otherwise></choose>";
 
-    @Select("<script>" + """
-            SELECT s.site_code, i.item_code, i.name AS item_name, l.lot_id, l.lot_no,
-                   b.qty, i.unit, l.mfg_date, l.expiry_date
-            """ + VISIBLE_BALANCES + """
+    @Select("<script>" + LOT_COLUMNS + VISIBLE_BALANCES + """
             ORDER BY s.site_code, i.item_code, l.lot_no, l.lot_id
             LIMIT #{limit} OFFSET #{offset}
             </script>
@@ -52,6 +63,20 @@ public interface InventoryMapper {
 
     @Select("<script> SELECT MAX(b.updated_at) " + FROM_BALANCES + "</where></script>")
     LocalDateTime findDataAsOf(@Param("filter") Filter filter);
+
+    @Select("<script>" + LOT_COLUMNS + EXPIRY_FILTER + """
+            ORDER BY l.expiry_date <choose><when test="expired">DESC</when><otherwise>ASC</otherwise></choose>,
+                     s.site_code, i.item_code, l.lot_id
+            LIMIT #{limit} OFFSET #{offset}
+            </script>
+            """)
+    List<LotBalance> findByExpiry(@Param("filter") Filter filter, @Param("baseDate") LocalDate baseDate,
+                                  @Param("days") int days, @Param("expired") boolean expired,
+                                  @Param("limit") int limit, @Param("offset") long offset);
+
+    @Select("<script> SELECT COUNT(*) " + EXPIRY_FILTER + "</script>")
+    long countByExpiry(@Param("filter") Filter filter, @Param("baseDate") LocalDate baseDate,
+                       @Param("days") int days, @Param("expired") boolean expired);
 
     String MOVEMENT_SCOPE = """
             FROM inventory_txn t

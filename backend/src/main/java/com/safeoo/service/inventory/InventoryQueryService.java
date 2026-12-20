@@ -1,6 +1,7 @@
 package com.safeoo.service.inventory;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -23,9 +24,11 @@ import com.safeoo.dao.inventory.InventoryMapper.MovementFilter;
 public class InventoryQueryService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private final InventoryMapper mapper;
+    private final Clock clock;
 
-    public InventoryQueryService(InventoryMapper mapper) {
+    public InventoryQueryService(InventoryMapper mapper, Clock inventoryClock) {
         this.mapper = mapper;
+        this.clock = inventoryClock;
     }
 
     public Page<LotBalance> lots(Filter filter, int page, int size) {
@@ -45,6 +48,14 @@ public class InventoryQueryService {
             return new Summary(row.code(), qtyByUnit);
         }).toList();
         return new Page<>(content, page, size, mapper.countSummary(filter, bySite), asOf(filter));
+    }
+
+    public Page<LotBalance> byExpiry(String siteCode, LocalDate baseDate, int days, boolean expired,
+                                     int page, int size) {
+        Filter filter = new Filter(siteCode, null, null, false);
+        LocalDate effectiveDate = baseDate == null ? LocalDate.now(clock) : baseDate;
+        return new Page<>(mapper.findByExpiry(filter, effectiveDate, days, expired, size, (long) page * size),
+                page, size, mapper.countByExpiry(filter, effectiveDate, days, expired), asOf(filter));
     }
 
     public Page<Movement> movements(String siteCode, String lotNo, LocalDate from, LocalDate to,
