@@ -1,28 +1,23 @@
 # 찬솔 작업
 
-> 담당자가 수시로 갱신한다. 현재 작업과 다음 작업만 둔다. · 갱신: 2026-12-18
+> 담당자가 수시로 갱신한다. 현재 작업과 다음 작업만 둔다. · 갱신: 2026-12-21
 > 안정성 축: **장애 복구** (멈추거나 실패했을 때 정상 상태로 돌아오는가)
 
 ## 현재 작업
-F06-02 AI 후보 매칭(Tool Calling)과 aiMatchStep (12-18)
+- 12-21: F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 API와 화면(SCR-07) — `feat/chansol-notice-review`
+- F06-02 AI 후보 매칭(#25)은 리뷰 반영 완료, merge 대기
 
 ## 참고할 명세
-- `PROJECT_SPEC.md` §10.4 AI-MATCH, §7.4 회수·AI 정책, F06-02·F06-06
-- `docs/RECOVERY_SCENARIOS.md` RC-24
+- `PROJECT_SPEC.md` F05-02, F06-02·04·05, §7.4 후보 상태, §9.1 카드와 목록, §9.4 SCR-07, §10.1 공통 응답·409, §10.2 엔드포인트
 
 ## 선행 조건
-- #21(recallNoticeJob DB 연결) 위에 쌓아서 작업한다. #21 merge 후 base를 dev로 바꾼다.
-
-## 구현 범위
-- Tool: `ItemSearchTool`(`searchProducts`, `searchMaterials`), `PurchaseHistoryTool`(`getPurchaseHistory`) → `ItemSearchService` → `ItemDao`
-- `NoticeMatcher` → `SpringAiNoticeMatcher` / `DisabledNoticeMatcher`, 응답 검증 `AiMatchMapper`(환각 itemCode 거부, 1번 재요청)
-- aiMatchStep: `AI_CANDIDATES` / `NO_MATCH` / `AI_FAILED` → 3번째면 `MANUAL_REQUIRED`
+- #25(F06-02) 위에 쌓았다. #25 merge 후 base를 dev로 바꾼다.
 
 ## 완료 기준
-- 응답의 모든 itemCode가 그 호출의 Tool 결과에 있다(환각 0)
-- 후보는 `PENDING`으로만 저장한다
-- 가짜 OpenAI 서버로 Tool 실행까지 포함한 전체 경로 테스트, 실제 GMS 1회 확인
+- 카드 건수·기준 시각 = 카드 초기 필터로 연 목록의 total·dataAsOf
+- 후보는 사람만 채택·기각하고, 검토된 후보를 다시 검토하면 409
+- AI가 꺼져 있어도 수동 검색 → 후보 추가 → 채택까지 된다(회수 등록은 예원 F05-04와 연결)
 
 ## 다음 작업
-- ⑨ merge 후: ⑪ 3-3 거래 적재 장애 복구 RC-01~09
-- 12-21: F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 화면
+- 12-22: F09 위험 브리핑 PDF(pdfReportStep)·보고서 목록·다운로드(SCR-09)
+- 12-23: ⑪ 3-3 거래 적재 장애 복구 RC-01~09, 전 영역 장애 주입, AI 평가(§12.4)

@@ -269,3 +269,34 @@
 
 ### 다음
 - F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 API와 화면
+
+## 2026-12-21 · F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 (SCR-07)
+
+### 구현
+- API: `GET /api/notices`(매칭 상태·등록일·최초 수집 시각·후보 상태 조건, 페이지), `GET /api/notices/{id}`, `GET /api/notices/{id}/candidates`, `POST /api/candidates/{id}/review`, `POST /api/notices/{id}/candidates`, `GET /api/items/search`
+- `NoticeQueryDao`(조회 SQL → DTO), `NoticeQueryService`, `CandidateReviewService`, `NoticeController`
+- `CandidateStatus`(허용 전이 표 + `transitTo`), 공통 `InvalidStateTransitionException`(회수 건·차단 요청도 같이 쓸 수 있게 `domain` 바로 아래)
+- 화면: `NoticeListView`(SCR-07 목록), `NoticeDetailView`(원문·AI 요약·후보 검토·수동 검색·회수 건 등록 버튼), 상세 경로 `/notices/:id`
+
+### 결정과 이유
+- **목록 조건·기준 시각은 대시보드 공고 카드와 같은 SQL**: 카드 건수 = 목록 total(§10.1)을 테스트로 묶었다(카드의 초기 필터로 목록을 열어 total·dataAsOf 비교). 후보 상태로 거르면 검토 시각까지 반영한 기준 시각을 쓴다.
+- **`firstSeenFrom`·`firstSeenTo`는 문자열로 받아 직접 해석**: 오프셋의 `+`가 URL에서 공백으로 바뀌어 오는 경우가 있어서다. 다른 오프셋으로 와도 KST로 바꿔 비교한다.
+- **검토는 후보 행을 `FOR UPDATE`로 잠그고 상태 전이 표를 거친다**: 두 사람이 같은 후보를 동시에 검토하면 뒤 요청은 이미 검토된 상태를 보고 409가 된다. 잠금을 빼면 테스트가 실패하는 것을 확인했다.
+- **수동 후보도 `PENDING`**: 사람이 넣었어도 채택은 따로 한다. AI가 만든 후보와 같은 상태 흐름이라 회수 등록 조건(채택 후보, F05-04)이 하나로 유지된다. 같은 품목을 다시 넣으면 409.
+- **"AI는 채택할 수 없다"(F06-04)**: AI Tool이 읽기 전용 3개뿐인지 리플렉션으로 검사하고, 검토 API는 관리자·재고관리 담당자에게 403인지 확인했다.
+- **공고 변경 전 검토**는 `reviewed_at < last_changed_at`으로 계산해 화면에 표시한다(#25 리뷰 후속, 칼럼 추가 없음).
+- 화면의 "카드 N건 → 현재 M건" 안내(§9.1)는 목록이 `cardCount`·`cardAsOf` 쿼리를 받으면 동작한다. 대시보드 카드 링크에 두 값을 붙이는 것은 윤수 화면이라 제안만 한다.
+- 회수 건 등록 버튼은 `POST /api/recalls {noticeId, candidateIds}`(예원 F05-04)를 부르고, 성공하면 `/recalls/{caseId}`로 간다. 409면 후보를 다시 읽는다.
+
+### 검증
+- 백엔드 `./gradlew test` 371개 통과(실제 PostgreSQL). 추가: `NoticeApiTest` 19개, `CandidateStatusTest` 10개, `AiToolsReadOnlyTest` 2개
+- 프론트 `npm test` 62개 통과(추가 15개), `vite build` 통과
+- 기대값은 명세에서 손으로 계산했다(정렬 §10.1, 카드 기준 §9.1, 오류 형식 §10.1, 후보 상태 §7.4)
+
+### 미해결
+- `match_candidate`에 생성 시각이 없어 수동 추가 시각은 검토 대기 기준 시각에 반영되지 않는다(윤수 대시보드와 같은 한계)
+- 후보의 "LOT 추적" 링크는 `/trace?itemCode=…&from=…`로 연다. SCR-06(예원)의 쿼리 이름과 맞춰야 한다
+- 회수 건 등록은 예원 F05-04 API가 생긴 뒤 화면에서 끝까지 확인한다
+
+### 다음
+- 12-22: F09 위험 브리핑 PDF(pdfReportStep)와 보고서 목록·다운로드(SCR-09)
