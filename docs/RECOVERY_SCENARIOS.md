@@ -48,15 +48,22 @@
 
 | ID | 상황 (주입) | 기대 결과 | 확인 | 단계 |
 |---|---|---|---|---|
-| RC-01 | loadStep 중간에 강제 종료 → 같은 `fileId`로 재시작 | 실패한 chunk부터 이어서 처리. 결과 스냅샷이 기준 실행과 같다. 파일 상태 `PROCESSING`(종료 시점) → `FAILED` 표시 → 재시작 후 `COMPLETED` | 스냅샷 비교, 불변식 | ⑪ |
-| RC-02 | chunk 쓰기 도중 DB 예외 (거래 INSERT는 됐고 잔량 갱신 전) | chunk 전체가 롤백된다. 거래만 있고 잔량에 반영되지 않은 행 0 | 불변식(거래 합계 = 잔량) | ⑪ |
-| RC-03 | finalizeStep 실패 (archive 이동 실패) → 재시작 | loadStep은 다시 돌지 않고 finalizeStep만 실행. 거래 수 변화 0 | Step 실행 이력, 스냅샷 | ⑪ |
-| RC-04 | 재시작 대신 같은 파일을 처음부터 다시 실행 (운영 실수) | 파일 단위: `DUPLICATE_FILE`, 새 등록 0. 거래 단위 멱등으로도 재고 반영 0 | 스냅샷 변화 0 | ⑪ |
-| RC-05 | 적재 중 DB 컨테이너 중지 → 재기동 후 재시작 | Job `FAILED`, 재시작 결과가 RC-01과 같다 | 스냅샷 비교 | ⑪ |
-| RC-06 | 오류 행(미등록 코드) → 마스터 보정 → 재처리 (F02-06) | 재처리된 행 `REPROCESSED`, 재고 1회 반영. **재처리를 두 번 실행해도 1회** | 오류 상태, 불변식 | ⑪ |
-| RC-07 | `.done` 없이 CSV만 도착 → 나중에 `.done` 도착 | 첫 스캔: 처리하지 않음(등록 0). `.done` 도착 후 다음 스캔에서 정상 처리 | 파일 등록 수 | ⑪ |
-| RC-08 | 지연 도착: seq 2보다 seq 3이 먼저 옴 | seq 3 정상 반영, `missing_seq` 기록 → seq 2 도착 후 반영되고 누락 해소 | `site_feed_status` | ⑪ |
-| RC-09 | 행 수·해시 불일치 파일 (전송 중 잘림) → 정상 파일 재전송 | 첫 파일 `REJECTED`, 재전송 파일 정상 처리 | 파일 상태 | ⑪ |
+| RC-01 | loadStep 중간에 강제 종료 → 같은 `fileId`로 재시작 | 실패한 chunk부터 이어서 처리. 결과 스냅샷이 기준 실행과 같다. 파일 상태 `PROCESSING`(종료 시점) → `FAILED` 표시 → 재시작 후 `COMPLETED` | 스냅샷 비교, 불변식 | ⑪ · 자동화 `IngestRecoveryTest`(chunk 2에서 실패시킨 뒤 실행·Step·파일을 실행 중으로 되돌려 강제 종료를 흉내 냄. 재시작 loadStep이 남은 5행만 읽음) |
+| RC-02 | chunk 쓰기 도중 DB 예외 (거래 INSERT는 됐고 잔량 갱신 전) | chunk 전체가 롤백된다. 거래만 있고 잔량에 반영되지 않은 행 0 | 불변식(거래 합계 = 잔량) | ⑪ · 자동화 `IngestRecoveryTest`(잔량 UPSERT에서 트리거로 예외) |
+| RC-03 | finalizeStep 실패 (archive 이동 실패) → 재시작 | loadStep은 다시 돌지 않고 finalizeStep만 실행. 거래 수 변화 0 | Step 실행 이력, 스냅샷 | ⑪ · 자동화 `IngestRecoveryTest`(완료 상태 갱신에서 트리거로 예외. 재시작 Step = finalizeStep만) |
+| RC-04 | 재시작 대신 같은 파일을 처음부터 다시 실행 (운영 실수) | 파일 단위: `DUPLICATE_FILE`, 새 등록 0. 거래 단위 멱등으로도 재고 반영 0 | 스냅샷 변화 0 | ⑪ · 자동화 `IngestRecoveryTest`(같은 파일 재투입, 이름만 바꾼 재투입) |
+| RC-05 | 적재 중 DB 컨테이너 중지 → 재기동 후 재시작 | Job `FAILED`, 재시작 결과가 RC-01과 같다 | 스냅샷 비교 | ⑪ · 자동화 `IngestRecoveryTest`(chunk 도중 `pg_terminate_backend`로 연결을 끊음. Batch가 UNKNOWN으로 남김 → 다음 적재가 FAILED로 정리하고 재시작). 컨테이너 중지는 시연에서 |
+| RC-06 | 오류 행(미등록 코드) → 마스터 보정 → 재처리 (F02-06) | 재처리된 행 `REPROCESSED`, 재고 1회 반영. **재처리를 두 번 실행해도 1회** | 오류 상태, 불변식 | ⑪ · 자동화 `IngestRecoveryTest`(`IngestReprocessService`. 두 번 실행해도 1회, 이미 있는 거래면 중복으로 닫음) |
+| RC-07 | `.done` 없이 CSV만 도착 → 나중에 `.done` 도착 | 첫 스캔: 처리하지 않음(등록 0). `.done` 도착 후 다음 스캔에서 정상 처리 | 파일 등록 수 | ⑪ · 자동화 `IngestRecoveryTest` |
+| RC-08 | 지연 도착: seq 2보다 seq 3이 먼저 옴 | seq 3 정상 반영, `missing_seq` 기록 → seq 2 도착 후 반영되고 누락 해소 | `site_feed_status` | ⑩ · 자동화 `TransactionIngestJobTest`(지연 파일이 완료되면 순번 누락 해소) |
+| RC-09 | 행 수·해시 불일치 파일 (전송 중 잘림) → 정상 파일 재전송 | 첫 파일 `REJECTED`, 재전송 파일 정상 처리 | 파일 상태 | ⑪ · 자동화 `IngestRecoveryTest`(재전송은 새 파일명. 같은 이름·다른 해시는 계약상 FILE_CONFLICT) |
+
+**적재 복구 방식 (⑪, 2026-12-23)**
+- 적재(`IngestService.runOnce`)는 advisory lock 안에서 돈다. 잠금을 잡은 뒤에도 실행 중으로 남은 Batch 실행은 끊긴 것이므로 `JobOperator.recover`로 FAILED, 처리 중(`PROCESSING`) 파일은 `FAILED`로 바꾼다(RC-01·05).
+- 실패한 파일(`FAILED`)은 새 파일(`RECEIVED`)과 함께 생성 시각 순으로 같은 fileId로 다시 실행한다. 같은 JobInstance라 마지막으로 커밋한 chunk 다음부터 읽고, 끝난 Step은 다시 돌지 않는다. 같은 파일은 자동으로 3번까지만 실행한다.
+- 롤백을 확인하지 못한 실행(UNKNOWN)은 재시작 전에 FAILED로 바꾼다. Spring Batch는 UNKNOWN에서 재시작을 거부하지만, 이 Job은 chunk 데이터와 읽은 위치가 같은 DB 트랜잭션이고 원장 INSERT가 멱등이라 안전하다(RC-05).
+- 스캔은 적재를 기다리는 파일(`RECEIVED`·`PROCESSING`·`FAILED`, 같은 해시)을 중복으로 보고 옮기지 않는다. 옮기면 재시작이 읽을 파일이 없다.
+- 오류 행 재처리(`IngestReprocessService`, F02-06)는 적재와 같은 LineMapper·검증기·`TxnWriter`로 OPEN 오류 행을 다시 쓴다. 반영된 행은 `REPROCESSED`, 아직 안 되는 행은 OPEN으로 두고 사유만 바꾼다(새 오류 행을 만들지 않음).
 
 ### 2.2 공고 수집 (`recallNoticeJob`)
 
