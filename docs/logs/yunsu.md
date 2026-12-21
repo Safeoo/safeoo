@@ -443,7 +443,9 @@
   - 재시작: chunk 3, F02의 5번째 chunk에서 원장 INSERT를 실패시킨 뒤 같은 파라미터로 재시작. 두 실행의 `fileErrorRows`는 같고(파일 전체), skip 합은 Writer 격리 행을 뺀 오류 수와 같다(중복 없음)
   - 단독 적재: `skipCount` = 11 − Writer 격리 행, `fileErrorRows` = 11
   - `OpsView.test.js`: 두 열이 따로 보이고, 파일이 없는 실행은 "—"
-- **테스트는 아직 실행하지 않았다.** 이 PC에 JDK 17·Docker·`.env`가 없다. merge 전에 `./gradlew test`, `npm test`를 돌린다
+- `./gradlew test` 전체 310개, `npm test` 27개 통과(로컬 Docker DB)
+- 테스트가 실제로 잡는지 확인: 실행 목록 SQL을 예전 방식(마지막 실행만 `error_rows`)으로 되돌리면 `OpsHistoryApiTest` 2개(재시작, 단독 적재)가 실패. 원복 후 통과
+- `.env`의 `SAFEOO_AI_ENABLED=false`로 돌리면 `RecallNoticeJobTest` 5개가 실패한다(AI 단계가 꺼짐). 테스트는 `true`(기본값)로 돌려야 한다
 
 ### 미해결
 - Writer가 격리한 행(미등록 LOT)은 실행별 skip 수에 잡히지 않는다. 실행별 오류 수가 필요하면 `ingest_error`에 실행 번호를 두는 안을 ⑪·F07-03과 함께 제안한다
