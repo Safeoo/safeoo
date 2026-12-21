@@ -425,3 +425,25 @@
 
 ### 미해결
 - 수동 실행·재처리 버튼은 F07-03. 공고 수집 Job(`recallNoticeJob`, 찬솔)에는 `FailureCauseListener`를 붙이지 않았다
+
+## 2026-12-21 · F07-02 리뷰 반영 (PR #31)
+
+### 구현
+- 예원 리뷰: 실행 목록의 "오류" 한 열(`errorCount`)을 둘로 나눴다
+  - `skipCount`(건너뜀, 이 실행): 그 실행의 Step skip 합계. 실행별 값
+  - `fileErrorRows`(파일 오류, 누적): `ingest_file.error_rows`. 같은 파일의 실행은 모두 같은 값
+- 화면 SCR-10 실행 목록 열도 "건너뜀(이 실행)"·"파일 오류(누적)"로 나눴다
+
+### 결정과 이유
+- 전에는 파일의 마지막 실행만 `error_rows`(누적), 그 전 실행은 skip 수(실행별)를 써서 기준이 섞였다. 재시작하면 첫 실행의 오류가 두 번 세어졌다(예: 3 + 5 = 8로 보이지만 실제 5)
+- 실행별로 정확한 오류 수(Writer 격리 행 포함)는 `ingest_error`에 실행 번호가 있어야 한다. 공통 DB 변경이라 이번에는 하지 않고, 기준을 나눠 보여 주는 것으로 끝낸다
+
+### 검증
+- 테스트 추가·수정: `OpsHistoryApiTest`
+  - 재시작: chunk 3, F02의 5번째 chunk에서 원장 INSERT를 실패시킨 뒤 같은 파라미터로 재시작. 두 실행의 `fileErrorRows`는 같고(파일 전체), skip 합은 Writer 격리 행을 뺀 오류 수와 같다(중복 없음)
+  - 단독 적재: `skipCount` = 11 − Writer 격리 행, `fileErrorRows` = 11
+  - `OpsView.test.js`: 두 열이 따로 보이고, 파일이 없는 실행은 "—"
+- **테스트는 아직 실행하지 않았다.** 이 PC에 JDK 17·Docker·`.env`가 없다. merge 전에 `./gradlew test`, `npm test`를 돌린다
+
+### 미해결
+- Writer가 격리한 행(미등록 LOT)은 실행별 skip 수에 잡히지 않는다. 실행별 오류 수가 필요하면 `ingest_error`에 실행 번호를 두는 안을 ⑪·F07-03과 함께 제안한다
