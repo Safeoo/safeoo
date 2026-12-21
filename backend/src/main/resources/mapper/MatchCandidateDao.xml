@@ -13,4 +13,13 @@
         VALUES (#{noticeId}, #{itemId}, 'AI', #{confidence}, #{evidence}, 'PENDING')
         ON CONFLICT (notice_id, item_id) DO NOTHING
     </insert>
+
+    <!-- 회수 건이 참조하는 후보는 ACCEPTED뿐이지만, 참조가 있으면 지우지 않는다(FK, 이력 보존) -->
+    <delete id="deleteStaleMachineCandidates">
+        DELETE FROM match_candidate c
+        WHERE c.notice_id = #{noticeId}
+          AND c.status = 'PENDING'
+          AND c.method IN ('RULE_BARCODE', 'RULE_REPORT_NO', 'AI')
+          AND NOT EXISTS (SELECT 1 FROM recall_case_lot l WHERE l.source_candidate_id = c.candidate_id)
+    </delete>
 </mapper>

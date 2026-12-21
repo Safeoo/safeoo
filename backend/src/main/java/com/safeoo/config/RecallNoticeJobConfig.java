@@ -75,8 +75,9 @@ public class RecallNoticeJobConfig {
     @Bean
     @StepScope
     NoticeFetchTasklet noticeFetchTasklet(@Value("#{jobParameters['runDate']}") LocalDate runDate,
-                                          NoticeFetcher fetcher, RecallNoticeDao noticeDao) {
-        return new NoticeFetchTasklet(fetcher, noticeDao, runDate);
+                                          NoticeFetcher fetcher, RecallNoticeDao noticeDao,
+                                          MatchCandidateDao candidateDao) {
+        return new NoticeFetchTasklet(fetcher, noticeDao, candidateDao, runDate);
     }
 
     @Bean

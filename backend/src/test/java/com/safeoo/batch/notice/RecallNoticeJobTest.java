@@ -349,6 +349,38 @@ class RecallNoticeJobTest {
         assertThat(matchStatuses()).containsEntry("3000238597", "AI_FAILED");
     }
 
+    @Test
+    @DisplayName("공고 내용이 바뀌면 이전 내용의 미검토 규칙·AI 후보는 지우고 다시 매칭한다. 검토된 후보와 수동 후보는 남긴다")
+    void changedNoticeDropsStaleMachineCandidates() throws Exception {
+        // given: 1회차 = 규칙 후보 2건(바코드·보고번호), AI 후보 1건
+        matcher.enabled = true;
+        matcher.candidates.put("3000238597", List.of("P-AI"));
+        service.run(RUN_DATE);
+        jdbc.update("UPDATE match_candidate SET status = 'ACCEPTED', reviewed_at = LOCALTIMESTAMP WHERE notice_id = "
+                + "(SELECT notice_id FROM recall_notice WHERE rtrvldsuse_seq = ?)", REPORT_NO_SEQ);
+        jdbc.update("INSERT INTO match_candidate (notice_id, item_id, method, status) VALUES ("
+                + "(SELECT notice_id FROM recall_notice WHERE rtrvldsuse_seq = '3000238597'), "
+                + "(SELECT item_id FROM item WHERE item_code = 'P-BAR'), 'MANUAL', 'PENDING')");
+
+        // when: 세 공고 내용이 바뀐다. 바코드 공고는 바코드가 빠져 규칙에 안 걸리고, AI는 이번엔 후보를 못 찾는다
+        rows = replace(rows, "3000238597", r -> withReason(r, r.rtrvlprvns() + " (정정)"));
+        rows = replace(rows, REPORT_NO_SEQ, r -> withReason(r, r.rtrvlprvns() + " (정정)"));
+        rows = replace(rows, BARCODE_SEQ, r -> withBarcode(r, "미표시"));
+        i0490.reset(rows);
+        matcher.candidates.clear();
+        JobExecution run = service.run(RUN_DATE.plusDays(1));
+
+        // then
+        assertThat(run.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(candidates("3000238597")).containsExactly("P-BAR:MANUAL:PENDING");
+        assertThat(candidates(REPORT_NO_SEQ)).containsExactly("P-RPT:RULE_REPORT_NO:ACCEPTED");
+        assertThat(candidates(BARCODE_SEQ)).isEmpty();
+        assertThat(matchStatuses()).containsEntry("3000238597", "NO_MATCH")
+                .containsEntry(REPORT_NO_SEQ, "RULE_MATCHED")
+                .containsEntry(BARCODE_SEQ, "NO_MATCH");
+        assertThat(count("match_candidate")).isEqualTo(2);
+    }
+
     // --- 결과 비교 (RECOVERY_SCENARIOS §1.1 공고 항목 + 후보·요약 상태) ---
 
     record Snapshot(List<String> notices, List<String> candidates, List<String> aiStates) {
@@ -377,6 +409,13 @@ class RecallNoticeJobTest {
         return result;
     }
 
+    /** 공고의 후보를 "품목코드:방법:상태"로 */
+    private List<String> candidates(String seq) {
+        return jdbc.queryForList("SELECT i.item_code || ':' || c.method || ':' || c.status FROM match_candidate c "
+                + "JOIN recall_notice n USING (notice_id) JOIN item i USING (item_id) WHERE n.rtrvldsuse_seq = ? "
+                + "ORDER BY 1", String.class, seq);
+    }
+
     private String lastChangedAt(String seq) {
         return jdbc.queryForObject("SELECT last_changed_at::text FROM recall_notice WHERE rtrvldsuse_seq = ?",
                 String.class, seq);
@@ -389,6 +428,12 @@ class RecallNoticeJobTest {
 
     private static I0490Row withReason(I0490Row r, String reason) {
         return new I0490Row(r.rtrvldsuseSeq(), r.prdtnm(), reason, r.bsshnm(), r.addr(), r.telno(), r.brcdno(),
+                r.frmlcunit(), r.mnfdt(), r.rtrvlplandocRtrvlmthd(), r.distbtmlmt(), r.prdlstType(), r.imgFilePath(),
+                r.prdlstCd(), r.cretDtm(), r.prdlstReportNo(), r.rtrvlGrdcdNm(), r.prdlstCdNm(), r.lcnsNo());
+    }
+
+    private static I0490Row withBarcode(I0490Row r, String barcode) {
+        return new I0490Row(r.rtrvldsuseSeq(), r.prdtnm(), r.rtrvlprvns(), r.bsshnm(), r.addr(), r.telno(), barcode,
                 r.frmlcunit(), r.mnfdt(), r.rtrvlplandocRtrvlmthd(), r.distbtmlmt(), r.prdlstType(), r.imgFilePath(),
                 r.prdlstCd(), r.cretDtm(), r.prdlstReportNo(), r.rtrvlGrdcdNm(), r.prdlstCdNm(), r.lcnsNo());
     }
