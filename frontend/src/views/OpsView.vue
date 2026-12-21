@@ -154,7 +154,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
       <div v-else class="ops-table">
         <table v-if="tab === 'jobs'">
           <thead>
-            <tr><th>실행 ID</th><th>Job</th><th>상태</th><th>시작</th><th>소요 시간</th><th>읽음</th><th>오류</th><th>처리량(행/초)</th><th>파일</th><th>실패 원인</th></tr>
+            <tr><th>실행 ID</th><th>Job</th><th>상태</th><th>시작</th><th>소요 시간</th><th>읽음</th><th>건너뜀(이 실행)</th><th>파일 오류(누적)</th><th>처리량(행/초)</th><th>파일</th><th>실패 원인</th></tr>
           </thead>
           <tbody v-for="job in result.content" :key="job.executionId">
             <tr>
@@ -168,7 +168,8 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
               <td>{{ time(job.startedAt) }}</td>
               <td>{{ duration(job.durationMs) }}</td>
               <td>{{ count(job.readCount) }}</td>
-              <td>{{ count(job.errorCount) }}</td>
+              <td>{{ count(job.skipCount) }}</td>
+              <td>{{ count(job.fileErrorRows) }}</td>
               <td>{{ count(job.rowsPerSecond) }}</td>
               <td>
                 <button v-if="job.fileId" type="button" class="link" @click="go('files', { jobExecutionId: String(job.executionId) })">{{ job.fileName }}</button>
@@ -177,7 +178,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
               <td class="long">{{ job.failureReason ?? '—' }}</td>
             </tr>
             <tr v-if="detail?.job.executionId === job.executionId">
-              <td colspan="10">
+              <td colspan="11">
                 <ul class="steps">
                   <li v-for="step in detail.steps" :key="step.stepName">
                     <strong>{{ step.stepName }}</strong> ·

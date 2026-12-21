@@ -24,7 +24,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.job.Job;
+import org.springframework.batch.core.job.parameters.JobParametersBuilder;
+import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,14 +40,16 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.FileSystemUtils;
 
 import com.jayway.jsonpath.JsonPath;
+import com.safeoo.config.TransactionIngestJobConfig;
 import com.safeoo.service.ingest.IngestService;
 import com.safeoo.support.IngestTestDb;
 
 /**
  * 운영 조회 API 통합 테스트 (F07-02, 실제 PostgreSQL). 이력은 손으로 넣지 않고 실제 적재 Job을 돌려 만든다.
  * 정상 샘플 F01은 8행, 오류 샘플 F02는 16행(단독으로 적재하면 정상 4, 중복 1, 오류 11)이다.
+ * chunk를 3으로 줄여 파일 하나가 여러 chunk로 나뉘게 한다(재시작 테스트가 중간 chunk에서 실패시킨다).
  */
-@SpringBootTest
+@SpringBootTest(properties = "safeoo.ingest.chunk-size=3")
 @AutoConfigureMockMvc
 class OpsHistoryApiTest {
 
@@ -64,6 +71,11 @@ class OpsHistoryApiTest {
     JdbcTemplate jdbc;
     @Autowired
     DataSource dataSource;
+    @Autowired
+    JobOperator jobOperator;
+    @Autowired
+    @Qualifier("transactionIngestJob")
+    Job transactionIngestJob;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -132,8 +144,10 @@ class OpsHistoryApiTest {
         givenSample("F02", F02_INVALID);
         // when
         ingestService.runOnce();
-        // then: 실행의 오류 수는 Writer가 격리한 행(미등록 LOT)까지 세어 파일의 오류 수와 같다
-        getOk("/api/ops/jobs?name=transactionIngestJob").andExpect(jsonPath("$.content[0].errorCount").value(11));
+        // then: 실행의 skip 수에는 Writer가 격리한 행(미등록 LOT)이 빠지고, 파일 누적 오류는 11이다
+        getOk("/api/ops/jobs?name=transactionIngestJob")
+                .andExpect(jsonPath("$.content[0].skipCount").value(11 - writerIsolatedRows()))
+                .andExpect(jsonPath("$.content[0].fileErrorRows").value(11));
         Map<String, Object> file = jdbc.queryForMap(
                 "SELECT file_id, job_execution_id FROM ingest_file WHERE file_name LIKE 'F02%'");
         getOk("/api/ops/files?jobExecutionId=" + file.get("job_execution_id"))
@@ -167,6 +181,42 @@ class OpsHistoryApiTest {
         getOk("/api/ops/files?jobExecutionId=" + earlier).andExpect(jsonPath("$.total").value(1));
     }
 
+    @Test
+    @DisplayName("재시작하면 skip 수는 실행별로 나뉘고, 파일 누적 오류는 두 실행에 같게 보인다")
+    void jobs_restartedFile_separatesRunSkipsFromFileErrors() throws Exception {
+        // given: F02의 15번째 줄(F02-T000000014, 5번째 chunk)에서 원장 INSERT가 실패하게 한다.
+        //        앞 4개 chunk는 커밋되어 첫 실행의 skip과 오류 행이 남는다
+        givenSample("F02", F02_INVALID);
+        jdbc.execute("ALTER TABLE inventory_txn ADD CONSTRAINT ck_fail_for_test "
+                + "CHECK (source_txn_id <> 'F02-T000000014') NOT VALID");
+        try {
+            ingestService.runOnce();
+        } finally {
+            jdbc.execute("ALTER TABLE inventory_txn DROP CONSTRAINT ck_fail_for_test");
+        }
+        long fileId = jdbc.queryForObject("SELECT file_id FROM ingest_file", Long.class);
+        assertThat(jdbc.queryForObject("SELECT status FROM ingest_file", String.class)).isEqualTo("FAILED");
+
+        // when: 같은 파라미터로 다시 실행하면 실패한 실행을 이어서 재시작한다
+        var params = new JobParametersBuilder()
+                .addLong(TransactionIngestJobConfig.FILE_ID, fileId).toJobParameters();
+        assertThat(jobOperator.start(transactionIngestJob, params).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+
+        // then
+        String body = getOk("/api/ops/jobs?name=transactionIngestJob")
+                .andExpect(jsonPath("$.content", hasSize(2)))
+                .andExpect(jsonPath("$.content[*].status", contains("COMPLETED", "FAILED")))
+                .andReturn().getResponse().getContentAsString();
+        List<Integer> skips = JsonPath.read(body, "$.content[*].skipCount");
+        List<Integer> fileErrors = JsonPath.read(body, "$.content[*].fileErrorRows");
+        int errorRows = jdbc.queryForObject("SELECT count(*) FROM ingest_error WHERE file_id = ?", Integer.class, fileId);
+        // 파일 누적 오류는 실행마다 같은 값(파일 전체)이다
+        assertThat(fileErrors).containsExactly(errorRows, errorRows);
+        // 첫 실행이 커밋한 chunk의 skip은 첫 실행에만 센다. 두 실행의 skip을 더하면 Writer 격리 행을 뺀 파일 전체와 같다(중복 없음)
+        assertThat(skips.get(1)).isPositive();
+        assertThat(skips.get(0) + skips.get(1)).isEqualTo(errorRows - writerIsolatedRows());
+    }
+
     @ParameterizedTest
     @CsvSource({"/api/ops/jobs?size=201, size", "/api/ops/jobs?page=-1, page", "/api/ops/files?status=NOPE, status",
             "/api/ops/errors?fileId=abc, fileId", "/api/ops/jobs/abc, executionId"})
@@ -186,6 +236,11 @@ class OpsHistoryApiTest {
         getAsAdmin("/api/ops/files/999999")
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
         getOk("/api/ops/jobs").andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.content", hasSize(0)));
+    }
+
+    /** Writer가 격리한 행(미등록 LOT). Batch skip이 아니라 Writer가 직접 ingest_error에 남긴다 */
+    private int writerIsolatedRows() {
+        return jdbc.queryForObject("SELECT count(*) FROM ingest_error WHERE message LIKE '미등록 LOT:%'", Integer.class);
     }
 
     private ResultActions getOk(String path) throws Exception {

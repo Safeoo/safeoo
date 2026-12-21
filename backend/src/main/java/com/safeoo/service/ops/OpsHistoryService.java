@@ -72,7 +72,7 @@ public class OpsHistoryService {
     private static JobRun toJobRun(JobRow row) {
         Long durationMs = durationMs(row.startTime(), row.endTime());
         return new JobRun(row.executionId(), row.jobName(), row.status(), kst(row.startTime()), kst(row.endTime()),
-                durationMs, row.readCount(), row.writeCount(), row.errorCount(),
+                durationMs, row.readCount(), row.writeCount(), row.skipCount(), row.fileErrorRows(),
                 rowsPerSecond(row.readCount(), durationMs), row.fileId(), row.fileName(),
                 FailureReason.of(row.exitMessage()));
     }
@@ -107,9 +107,14 @@ public class OpsHistoryService {
 
     public record Page<T>(List<T> content, int page, int size, long total, OffsetDateTime dataAsOf) {}
 
+    /**
+     * @param skipCount 이 실행에서 건너뛴 행 수. Writer가 격리한 행(미등록 LOT)은 들어가지 않는다
+     * @param fileErrorRows 파일의 누적 오류 행 수({@code ingest_file.error_rows}). 파일이 없거나 아직 집계 전이면 null
+     */
     public record JobRun(long executionId, String jobName, String status, OffsetDateTime startedAt,
-                         OffsetDateTime endedAt, Long durationMs, long readCount, long writeCount, long errorCount,
-                         Double rowsPerSecond, Long fileId, String fileName, String failureReason) {}
+                         OffsetDateTime endedAt, Long durationMs, long readCount, long writeCount, long skipCount,
+                         Integer fileErrorRows, Double rowsPerSecond, Long fileId, String fileName,
+                         String failureReason) {}
 
     public record StepRun(String stepName, String status, OffsetDateTime startedAt, OffsetDateTime endedAt,
                           Long durationMs, long readCount, long writeCount, long skipCount, long commitCount,

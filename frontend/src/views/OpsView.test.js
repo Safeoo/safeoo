@@ -11,7 +11,7 @@ const page = (content, extra = {}) => ({
 })
 const failedJob = {
   executionId: 7, jobName: 'transactionIngestJob', status: 'FAILED', startedAt: '2026-12-19T09:00:00+09:00',
-  endedAt: '2026-12-19T09:01:05+09:00', durationMs: 65000, readCount: 1000, writeCount: 900, errorCount: 2,
+  endedAt: '2026-12-19T09:01:05+09:00', durationMs: 65000, readCount: 1000, writeCount: 900, skipCount: 2, fileErrorRows: 5,
   rowsPerSecond: 15.4, fileId: 3, fileName: 'F01_20261214090000_000001.csv', failureReason: '연결이 끊어졌습니다',
 }
 const file = {
@@ -48,6 +48,19 @@ describe('운영', () => {
     for (const shown of ['거래 적재', '실패', '1분 5초', '15.4', '연결이 끊어졌습니다']) {
       expect(host.textContent).toContain(shown)
     }
+  })
+
+  it('이 실행의 건너뜀과 파일 누적 오류를 다른 열로 보여준다', async () => {
+    api.mockResolvedValue(page([failedJob, { ...failedJob, executionId: 8, fileId: null, fileName: null, fileErrorRows: null }]))
+    await mount('/ops')
+    const headers = [...host.querySelectorAll('thead th')].map((th) => th.textContent)
+    const cells = (row) => [...host.querySelectorAll('tbody > tr:first-child')[row].children].map((td) => td.textContent.trim())
+    const skipAt = headers.indexOf('건너뜀(이 실행)')
+    const fileAt = headers.indexOf('파일 오류(누적)')
+    expect(skipAt).toBeGreaterThan(-1)
+    expect(fileAt).toBeGreaterThan(-1)
+    expect([cells(0)[skipAt], cells(0)[fileAt]]).toEqual(['2', '5'])
+    expect(cells(1)[fileAt]).toBe('—')
   })
 
   it('Job → 파일 → 오류 행으로 좁혀 간다', async () => {

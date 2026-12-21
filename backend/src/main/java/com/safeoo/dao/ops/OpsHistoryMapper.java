@@ -26,7 +26,10 @@ public interface OpsHistoryMapper {
 
     /**
      * 목록에 보일 실행을 먼저 자른 뒤 Step 건수와 파일을 붙인다.
-     * 오류 수는 파일의 error_rows를 먼저 쓴다. 미등록 LOT처럼 Writer가 격리한 행은 Batch의 skip 수에 들어가지 않는다.
+     * 건수는 두 기준을 섞지 않는다.
+     * skip_count: 이 실행의 Step들이 건너뛴 행 수(실행별). 재시작하면 앞 실행과 나뉘어 합이 파일 전체가 된다.
+     *   미등록 LOT처럼 Writer가 격리한 행은 Batch skip에 들어가지 않아 여기 빠진다.
+     * file_error_rows: 파일의 ingest_file.error_rows(파일 누적, ingest_error 전체). 같은 파일의 실행은 모두 같은 값이다.
      */
     @Select("<script>" + """
             WITH picked AS (
@@ -45,8 +48,8 @@ public interface OpsHistoryMapper {
             )
             SELECT j.job_execution_id AS execution_id, j.job_name, j.status, j.start_time, j.end_time,
                    COALESCE(c.read_count, 0)::bigint AS read_count, COALESCE(c.write_count, 0)::bigint AS write_count,
-                   COALESCE(CASE WHEN f.job_execution_id = j.job_execution_id THEN f.error_rows END,
-                            c.skip_count, 0)::bigint AS error_count, f.file_id, f.file_name, j.exit_message
+                   COALESCE(c.skip_count, 0)::bigint AS skip_count, f.error_rows AS file_error_rows,
+                   f.file_id, f.file_name, j.exit_message
             FROM picked j
             LEFT JOIN counts c ON c.job_execution_id = j.job_execution_id
             LEFT JOIN batch_job_execution_params p
@@ -130,7 +133,8 @@ public interface OpsHistoryMapper {
     long countErrors(@Param("fileId") Long fileId, @Param("status") String status);
 
     record JobRow(long executionId, String jobName, String status, LocalDateTime startTime, LocalDateTime endTime,
-                  long readCount, long writeCount, long errorCount, Long fileId, String fileName, String exitMessage) {}
+                  long readCount, long writeCount, long skipCount, Integer fileErrorRows, Long fileId, String fileName,
+                  String exitMessage) {}
 
     record StepRow(String stepName, String status, LocalDateTime startTime, LocalDateTime endTime,
                    long readCount, long writeCount, long skipCount, long commitCount, long rollbackCount) {}
