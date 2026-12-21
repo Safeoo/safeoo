@@ -362,3 +362,90 @@
 - 위 12-17 항목의 "⑩에게 넘길 것" 중 11·12·13줄과 "사업장 간 파일 순서"는 해결. 다음 스캔에야 도착하는 파일(지연 도착)은 여전히 ⑩
 - ⑪(찬솔): `FAILED` 파일이 inbox에 남은 채 다시 스캔되면 `DUPLICATE_FILE`로 `rejected/`에 옮겨져 재시작할 수 없다. 스캔 직후 앱이 종료돼 `RECEIVED`로 남은 파일도 같다
 - `.env`의 `SAFEOO_AI_ENABLED`가 비어 있으면 기본값 `true`가 적용되지 않아 앱이 뜨지 않는다(찬솔에게 공유)
+
+## 2026-12-19 · 데이터 폴더 기본 경로 시작 실패 수정
+
+### 문제
+- #17 merge 후 `dev`에서 기본 설정으로 `bootRun`하면 `safeoo.ingest.data-dir`(`../data`) 바인딩에서 시작이 실패했다. `Path` 타입은 웹 리소스 경로로 먼저 해석되고, 내장 Tomcat이 `/../data`를 거부한다
+- ⑨에서 놓친 이유: 통합 테스트가 절대 경로(임시 폴더)를 쓰고, 앱을 기본 설정으로 띄워 보지 않았다
+
+### 결정과 이유
+- `dataDir`을 문자열로 받고 `inboxDir()` 등에서 `Path`로 바꾼다. #25의 `I0490Properties`와 같은 방식
+- 테스트는 내장 Tomcat을 띄운다. 모의 서블릿 환경(`MockServletContext`)에서는 고치기 전 코드도 통과해 버그를 잡지 못했다
+
+### 검증
+- 고치기 전 `IngestPropertiesTest` 2개 실패 → 고친 뒤 전체 136개 통과(별도 임시 DB)
+- 실제 앱을 기본 데이터 경로로 시작해 health `UP` 확인. `I0490Properties`의 같은 문제는 #25 전이라 fixture 경로를 절대 경로로 줘서 우회
+
+## 2026-12-19 · ⑫ 3-4 처리 안정성·대량 적재
+
+### 구현
+- `simulator/generate_bulk.py`: 1년치 100만 행(사업장별 파일 25개) 생성. 잔량 ≥ 0과 이동 짝을 쓰기 전에 검사
+- `IngestScheduler`: `safeoo.ingest.cron`(기본 10분, `INGEST_CRON`으로 변경, `-`면 끔)마다 `IngestService.runOnce()`
+- `IngestLock`: 적재가 이미 돌고 있으면 건너뛴다. 수동 실행 API(F07-03)는 `IngestAlreadyRunningException`을 409로 바꾸면 된다
+- 스케줄러 스레드 2개: 긴 적재가 다른 주기 작업을 막지 않게
+
+### 결정과 이유
+- 동시 실행 방지는 실행 이력의 상태가 아니라 PostgreSQL advisory lock으로 한다. 앱이 강제 종료되면 이력에는 "실행 중"이 남아 적재가 영영 막히지만, advisory lock은 DB 연결이 끊기면 풀린다
+- chunk는 1000을 유지한다. 5000이 5% 빨랐지만 각 1회 측정이라 오차일 수 있고, chunk가 크면 실패할 때 다시 할 양이 는다
+
+### 처리량 Baseline (NFR-PERF-01: 100만 행 ≤ 30분)
+
+| chunk | 적재 Job 합계 | 처리량 | 가장 긴 파일 |
+|---|---|---|---|
+| 1000 | 251.7초 | 3,974행/초 | 23.9초 |
+| 5000 | 238.2초 | 4,198행/초 | 24.6초 |
+
+- 조건: 실제 앱의 스케줄러로 적재(파일 25개 순차), 1,000,001행, 새 DB, 각 1회. 개발 PC(8코어), Docker PostgreSQL 18 기본 설정(메모리 4GB), 앱 힙 1GB
+- 두 측정 모두 오류 행 0, 음수 재고 0, 원장 합계 ≠ 잔량 0. 파일이 뒤로 갈수록 느려지지 않았다
+
+### 검증
+- `./gradlew test` 138개 통과. 잠금을 끄면 동시 실행 방지 테스트가 실패하는 것을 확인
+
+### 미해결
+- ⑩(음수 재고·충돌 판정)과 ⑪(재시작)이 Writer에 들어오면 처리량이 달라진다. merge 후 같은 파일로 다시 잰다
+- 배치 실행 중 조회 API 응답(NFR-PERF-03)은 ⑭에서 측정
+
+## 2026-12-19 · F07-02 배치 실행 이력·오류 화면
+
+### 구현
+- API(관리자): `GET /api/ops/jobs`·`/jobs/{executionId}`·`/files`·`/files/{fileId}`·`/errors`. Batch 메타 테이블과 `ingest_file`·`ingest_error`를 읽기만 한다
+- 화면 SCR-10(`OpsView.vue`): Job 이력 → 파일 상태 → 오류 행. 탭·필터·페이지는 주소에 둔다
+- 처리량(rows/s) = 읽은 행 수 ÷ Job 실행 시간(NFR-PERF-01과 같은 기준). 실행 중이면 비운다
+
+### 결정과 이유
+- `FailureCauseListener`: 실패한 Job의 종료 메시지를 가장 안쪽 원인으로 바꿔 저장한다. Batch는 스택 트레이스를 2,500자까지만 저장해 DB 오류가 잘리고 "Unable to process chunk"만 남았다
+- 실행과 파일은 Job 파라미터 `fileId`로 잇는다. `ingest_file.job_execution_id`에는 마지막 실행만 남아 재시작 전 실패 실행에서 파일을 찾을 수 없다
+- 실행의 오류 수는 파일의 `error_rows`를 쓴다. Writer가 격리한 행(미등록 LOT)은 Batch skip 수에 들어가지 않는다
+- `ApiAccessRulesTest`는 컨트롤러를 띄우지 않는다. 전부 띄우면 새 컨트롤러가 생길 때마다 서비스 빈이 없어 깨진다
+
+### 검증
+- `./gradlew test` 전체 307개(별도 임시 DB), `npm test` 26개 통과
+- 실제 앱에 관리자로 로그인해 Job 이력·단계·파일·오류 행 화면 확인, 로그인하지 않으면 401
+
+### 미해결
+- 수동 실행·재처리 버튼은 F07-03. 공고 수집 Job(`recallNoticeJob`, 찬솔)에는 `FailureCauseListener`를 붙이지 않았다
+
+## 2026-12-21 · F07-02 리뷰 반영 (PR #31)
+
+### 구현
+- 예원 리뷰: 실행 목록의 "오류" 한 열(`errorCount`)을 둘로 나눴다
+  - `skipCount`(건너뜀, 이 실행): 그 실행의 Step skip 합계. 실행별 값
+  - `fileErrorRows`(파일 오류, 누적): `ingest_file.error_rows`. 같은 파일의 실행은 모두 같은 값
+- 화면 SCR-10 실행 목록 열도 "건너뜀(이 실행)"·"파일 오류(누적)"로 나눴다
+
+### 결정과 이유
+- 전에는 파일의 마지막 실행만 `error_rows`(누적), 그 전 실행은 skip 수(실행별)를 써서 기준이 섞였다. 재시작하면 첫 실행의 오류가 두 번 세어졌다(예: 3 + 5 = 8로 보이지만 실제 5)
+- 실행별로 정확한 오류 수(Writer 격리 행 포함)는 `ingest_error`에 실행 번호가 있어야 한다. 공통 DB 변경이라 이번에는 하지 않고, 기준을 나눠 보여 주는 것으로 끝낸다
+
+### 검증
+- 테스트 추가·수정: `OpsHistoryApiTest`
+  - 재시작: chunk 3, F02의 5번째 chunk에서 원장 INSERT를 실패시킨 뒤 같은 파라미터로 재시작. 두 실행의 `fileErrorRows`는 같고(파일 전체), skip 합은 Writer 격리 행을 뺀 오류 수와 같다(중복 없음)
+  - 단독 적재: `skipCount` = 11 − Writer 격리 행, `fileErrorRows` = 11
+  - `OpsView.test.js`: 두 열이 따로 보이고, 파일이 없는 실행은 "—"
+- `./gradlew test` 전체 310개, `npm test` 27개 통과(로컬 Docker DB)
+- 테스트가 실제로 잡는지 확인: 실행 목록 SQL을 예전 방식(마지막 실행만 `error_rows`)으로 되돌리면 `OpsHistoryApiTest` 2개(재시작, 단독 적재)가 실패. 원복 후 통과
+- `.env`의 `SAFEOO_AI_ENABLED=false`로 돌리면 `RecallNoticeJobTest` 5개가 실패한다(AI 단계가 꺼짐). 테스트는 `true`(기본값)로 돌려야 한다
+
+### 미해결
+- Writer가 격리한 행(미등록 LOT)은 실행별 skip 수에 잡히지 않는다. 실행별 오류 수가 필요하면 `ingest_error`에 실행 번호를 두는 안을 ⑪·F07-03과 함께 제안한다

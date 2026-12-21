@@ -1,0 +1,5 @@
+# 테스트 공통 설정. src/main의 application.yml 위에 덮어쓴다.
+safeoo:
+  ingest:
+    # 테스트는 적재를 직접 부른다. 스케줄러가 끼어들면 결과가 달라진다(IngestSchedulerTest만 켠다)
+    cron: "-"

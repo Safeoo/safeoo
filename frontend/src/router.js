@@ -4,6 +4,7 @@ import { session, loadSession } from './auth/session.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import InventoryActivityView from './views/InventoryActivityView.vue'
+import OpsView from './views/OpsView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 import ForbiddenView from './views/ForbiddenView.vue'
 import NotFoundView from './views/NotFoundView.vue'
@@ -12,6 +13,7 @@ import NotFoundView from './views/NotFoundView.vue'
 const screens = {
   '/dashboard': DashboardView,
   '/inventory/movements': InventoryActivityView,
+  '/ops': OpsView,
 }
 
 const menuRoutes = MENU.map((m) => ({

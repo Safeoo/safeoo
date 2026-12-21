@@ -1,6 +1,7 @@
 <script setup>
 // SCR-02 대시보드. 카드 데이터는 대시보드 API가 생기면 채운다. 지금은 역할별 카드 구성(§9.1)만 보인다.
 import { computed } from 'vue'
+import SiteFreshness from '../components/SiteFreshness.vue'
 import { session } from '../auth/session.js'
 import { dashboardCards } from '../auth/roles.js'
 
@@ -15,4 +16,5 @@ const cards = computed(() => dashboardCards(session.user.role))
       <span class="muted">준비 중</span>
     </RouterLink>
   </div>
+  <SiteFreshness />
 </template>
