@@ -131,6 +131,35 @@ class SpringAiNoticeMatcherTest {
     }
 
     @Test
+    @DisplayName("검색 Tool 없이 후보 없음으로 답하면 재요청하고, 재요청에서 검색한 뒤의 후보 없음은 받는다")
+    void noMatchWithoutSearchRetried() {
+        respond(answer("{\"candidates\":[],\"noMatchReason\":\"관련 품목 없음\"}"));
+        respond(toolCall("searchProducts", "{\"keyword\":\"요거트\"}"));
+        respond(answer("{\"candidates\":[],\"noMatchReason\":\"검색 결과에 요거트가 없다\"}"));
+
+        MatchResult r = matcher.match(notice, null);
+
+        assertThat(r.status()).isEqualTo(MatchResult.Status.SUCCESS);
+        assertThat(r.candidates()).isEmpty();
+        assertThat(r.noMatchReason()).isEqualTo("검색 결과에 요거트가 없다");
+        assertThat(r.attempts()).extracting(MatchResult.Attempt::status).containsExactly("RETRY", "SUCCESS");
+        assertThat(r.attempts().get(0).error()).contains("searchProducts");
+        assertThat(REQUESTS.get(1).toString()).contains("직전 응답이 검증에 실패했다");
+    }
+
+    @Test
+    @DisplayName("재요청에서도 검색 없이 후보 없음이면 FAILED (NO_MATCH로 확정하지 않는다)")
+    void noMatchWithoutSearchTwiceFails() {
+        respond(answer("{\"candidates\":[],\"noMatchReason\":\"관련 품목 없음\"}"));
+        respond(answer("{\"candidates\":[],\"noMatchReason\":\"관련 품목 없음\"}"));
+
+        MatchResult r = matcher.match(notice, null);
+
+        assertThat(r.status()).isEqualTo(MatchResult.Status.FAILED);
+        assertThat(r.attempts()).extracting(MatchResult.Attempt::status).containsExactly("RETRY", "FAILED");
+    }
+
+    @Test
     @DisplayName("호출 실패(HTTP 500)는 재요청하지 않고 예외 종류만 남긴다")
     void httpErrorFails() {
         respond("!500");

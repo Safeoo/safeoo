@@ -85,7 +85,7 @@ class SpringAiNoticeMatcher implements NoticeMatcher {
                 if (raw == null || raw.isBlank()) {
                     throw new AiResponseException("AI 응답이 비어 있습니다");
                 }
-                AiMatchMapper.Parsed parsed = mapper.toResult(raw, recorder.itemCodes());
+                AiMatchMapper.Parsed parsed = mapper.toResult(raw, recorder.itemCodes(), recorder.searched());
                 attempts.add(new Attempt("SUCCESS", request, raw, toolCalls(recorder), elapsedMs(started), null));
                 return MatchResult.success(parsed.candidates(), parsed.noMatchReason(), attempts, PROMPT_VERSION);
             } catch (AiResponseException e) {

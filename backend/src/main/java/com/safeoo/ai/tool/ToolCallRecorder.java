@@ -15,6 +15,8 @@ public class ToolCallRecorder {
     public record ToolCall(String tool, Map<String, String> args, int resultCount) {
     }
 
+    private static final Set<String> SEARCH_TOOLS = Set.of("searchProducts", "searchMaterials");
+
     private final Set<String> itemCodes = new LinkedHashSet<>();
     private final List<ToolCall> calls = new ArrayList<>();
 
@@ -33,5 +35,10 @@ public class ToolCallRecorder {
 
     public synchronized List<ToolCall> calls() {
         return List.copyOf(calls);
+    }
+
+    /** 품목 검색 Tool({@code searchProducts}, {@code searchMaterials})을 한 번이라도 불렀는가 */
+    public synchronized boolean searched() {
+        return calls.stream().anyMatch(c -> SEARCH_TOOLS.contains(c.tool()));
     }
 }
