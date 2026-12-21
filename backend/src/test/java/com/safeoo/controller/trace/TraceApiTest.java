@@ -26,11 +26,21 @@ class TraceApiTest {
         long m = jdbc.queryForObject("INSERT INTO lot(lot_no,item_id) VALUES ('TTRACE-M',?) RETURNING lot_id", Long.class, material);
         long p = jdbc.queryForObject("INSERT INTO lot(lot_no,item_id) VALUES ('TTRACE-P',?) RETURNING lot_id", Long.class, product);
         jdbc.update("INSERT INTO lot_genealogy VALUES (?,?,?,?,?)",p,m,"TTRACE-PROD",site,2.5);
+        int dc = jdbc.queryForObject("INSERT INTO site(site_code,site_type,name) VALUES ('TTRACE-DC','DC','test') RETURNING site_id", Integer.class);
+        jdbc.update("INSERT INTO transfer(shipment_no,from_site_id,to_site_id,lot_id,qty_out,qty_in,status) VALUES ('TTRACE-S',?,?,?,10,10,'RECEIVED')",site,dc,p);
+        for (int n=0;n<3;n++) {
+            jdbc.update("INSERT INTO inventory_txn(site_id,source_txn_id,txn_type,lot_id,qty_delta,counterparty_type,counterparty_code,occurred_at,file_id,content_hash,ingested_at) VALUES (?,?,?,?,?,'CUSTOMER','TTRACE-C',TIMESTAMP '2026-12-21 10:00',1,repeat('a',64),TIMESTAMP '2026-12-21 10:00')",dc,"TTRACE-"+n,n==2?"RETURN":"DELIVERY",p,n==2?2:-5);
+        }
         mvc.perform(get("/api/trace/lots/TTRACE-P?itemCode=&direction=backward").with(user("test").roles("INVENTORY_MANAGER")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].relatedLotNo").value("TTRACE-M"))
                 .andExpect(jsonPath("$[0].qtyUsed").value(2.5));
         mvc.perform(get("/api/trace/lots/TTRACE-M?direction=forward").with(user("test").roles("INVENTORY_MANAGER")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].relatedLotNo").value("TTRACE-P"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].relatedLotNo").value("TTRACE-P"))
+                .andExpect(jsonPath("$[0].movements[0].fromSite").value("TTRACE"))
+                .andExpect(jsonPath("$[0].movements[0].toSite").value("TTRACE-DC"))
+                .andExpect(jsonPath("$[0].movements[0].qtyIn").value(10))
+                .andExpect(jsonPath("$[0].netDeliveries[0].customerCode").value("TTRACE-C"))
+                .andExpect(jsonPath("$[0].netDeliveries[0].netQty").value(8));
     }
 
     @Test

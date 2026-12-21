@@ -28,7 +28,8 @@ public class TraceQueryService {
     public List<Trace> trace(String lotNo, String itemCode, String direction) {
         return mapper.trace(lotNo, itemCode, direction).stream()
                 .map(r -> new Trace(r.lotNo(), r.itemCode(), r.productionNo(), r.relatedLotNo(), r.relatedItemCode(),
-                        r.siteCode(), r.supplierCode(), r.qtyUsed(), kst(r.occurredAt())))
+                        r.siteCode(), r.supplierCode(), r.qtyUsed(), kst(r.occurredAt()),
+                        mapper.movements(r.productLotId()), mapper.netDeliveries(r.productLotId())))
                 .toList();
     }
 
@@ -50,7 +51,8 @@ public class TraceQueryService {
 
     public record Trace(String lotNo, String itemCode, String productionNo, String relatedLotNo,
                         String relatedItemCode, String siteCode, String supplierCode,
-                        BigDecimal qtyUsed, OffsetDateTime occurredAt) {}
+                        BigDecimal qtyUsed, OffsetDateTime occurredAt,
+                        List<TraceMapper.Movement> movements, List<TraceMapper.NetDelivery> netDeliveries) {}
     public record Delivery(long txnId, String sourceTxnId, String txnType, String customerCode, String siteCode,
                            String itemCode, String lotNo, BigDecimal qty, String unit, OffsetDateTime occurredAt) {}
     public record Page<T>(List<T> content, int page, int size, long total, OffsetDateTime dataAsOf) {}

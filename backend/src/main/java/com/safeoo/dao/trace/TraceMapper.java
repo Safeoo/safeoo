@@ -12,7 +12,7 @@ import org.apache.ibatis.annotations.Select;
 public interface TraceMapper {
     @Select("""
             <script>
-            SELECT base.lot_no, base_item.item_code, g.production_no, related.lot_no AS related_lot_no,
+            SELECT g.product_lot_id, base.lot_no, base_item.item_code, g.production_no, related.lot_no AS related_lot_no,
                    related_item.item_code AS related_item_code, s.site_code, sup.supplier_code,
                    g.qty_used,
                    (SELECT MIN(tx.occurred_at) FROM inventory_txn tx
@@ -57,7 +57,28 @@ public interface TraceMapper {
     DeliveryMetadata deliveryMetadata(@Param("customerCode") String customerCode, @Param("lotNo") String lotNo,
                                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
-    record TraceRow(String lotNo, String itemCode, String productionNo, String relatedLotNo,
+    @Select("""
+            SELECT t.shipment_no, f.site_code AS from_site, s.site_code AS to_site,
+                   t.qty_out, t.qty_in, t.status
+            FROM transfer t
+            LEFT JOIN site f ON f.site_id=t.from_site_id
+            LEFT JOIN site s ON s.site_id=t.to_site_id
+            WHERE t.lot_id=#{lotId} ORDER BY t.out_at NULLS LAST, t.shipment_no
+            """)
+    List<Movement> movements(long lotId);
+
+    @Select("""
+            SELECT counterparty_code AS customer_code, -SUM(qty_delta) AS net_qty
+            FROM inventory_txn WHERE lot_id=#{lotId}
+              AND txn_type IN ('DELIVERY','RETURN') AND counterparty_type='CUSTOMER'
+            GROUP BY counterparty_code ORDER BY counterparty_code
+            """)
+    List<NetDelivery> netDeliveries(long lotId);
+
+    record Movement(String shipmentNo, String fromSite, String toSite, BigDecimal qtyOut,
+                    BigDecimal qtyIn, String status) {}
+    record NetDelivery(String customerCode, BigDecimal netQty) {}
+    record TraceRow(long productLotId, String lotNo, String itemCode, String productionNo, String relatedLotNo,
                     String relatedItemCode, String siteCode, String supplierCode,
                     BigDecimal qtyUsed, LocalDateTime occurredAt) {}
     record DeliveryRow(long txnId, String sourceTxnId, String txnType, String customerCode, String siteCode,
