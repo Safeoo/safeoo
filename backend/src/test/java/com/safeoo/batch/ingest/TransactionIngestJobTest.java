@@ -356,7 +356,7 @@ class TransactionIngestJobTest {
             assertThat(errors).containsAllEntriesOf(Map.of(
                     2, "MISSING_FIELD", 3, "INVALID_FORMAT", 4, "UNSUPPORTED_TYPE", 5, "SITE_MISMATCH",
                     7, "UNKNOWN_CODE", 13, "UNIT_MISMATCH", 11, "INVALID_QTY", 12, "INVALID_QTY",
-                    16, "NEGATIVE_STOCK"));
+                    16, "NEGATIVE_STOCK", 17, "TXN_CONFLICT"));
             assertThat(jdbc.queryForObject("SELECT raw_line FROM ingest_error WHERE line_no = 4", String.class))
                     .startsWith("F02-T000000003,STOCK_ADJUST,");
             // 15줄(정상 입고)은 앞 줄들의 오류와 상관없이 적재된다
