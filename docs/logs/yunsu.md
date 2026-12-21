@@ -262,6 +262,36 @@
 - ⑦ PR (검수 예원·찬솔)
 - ⑨ 3-1 기본 Batch 적재
 
+## 2026-12-17 · ⑧ 공통 UI + F08 인증·권한
+
+### 구현
+- 로그인(F08-01): Spring Security 세션 + CSRF 쿠키. `GET /api/auth/csrf`(204, no-store), `POST /api/auth/login·logout`, `GET /api/auth/me`. 로그인 때 세션 ID를 바꾸고 CSRF 토큰도 새로 받게 한다
+- 권한(F08-02): `config/ApiAccessRules`에 §10.2 표의 역할을 그대로 옮겼다. 표에 없는 `/api/**`는 관리자도 403. 화면 경로·정적 파일은 열어 둔다
+- 오류: 401 `AUTH_REQUIRED`, 403 `FORBIDDEN`·`CSRF_INVALID`를 §10.1 형식(`code·message·details·traceId`)으로. 로그인 실패는 `LOGIN_FAILED`(401)를 새로 두고 명세 §10.1에 추가
+- 데모 계정: `DemoUserSeeder`가 앱 시작 때 `inventory`·`quality`·`admin`을 `DEMO_USER_PASSWORD`로 만든다(BCrypt). 비어 있으면 건너뛰고, 있는 계정은 건드리지 않는다
+- 화면: `frontend/`에 Vue 3 + Vite. 공통 API 클라이언트(`src/api/client.js`), 역할별 메뉴·카드·화면 권한(`src/auth/roles.js`), 라우터 가드, 로그인·대시보드 틀·접근 제한·404, 나머지 메뉴는 "준비 중" 자리. 빌드 결과를 Spring이 정적으로 제공하고(`SpaWebConfig`), 화면 경로는 `index.html`로 돌린다
+- 명세: 프론트를 Vue 3로 변경(DEC-005, §9, §11). AGENTS §5에 API·화면 등록 규칙, §7에 화면 실행 방법
+
+### 결정과 이유
+- 데모 비밀번호를 seed SQL이 아니라 환경변수로 받는다: 비밀번호 해시를 커밋하지 않고, Flyway 번호를 쓰지 않는다
+- 모르는 API는 막는다(deny by default): 권한 등록을 빠뜨리면 바로 403이 나서 드러난다. 대신 새 API마다 `ApiAccessRules`·`ApiAccessRulesTest`에 한 줄씩 추가해야 한다
+- CSRF 핸들러는 XOR 없는 `CsrfTokenRequestAttributeHandler`: 화면이 쿠키 값을 그대로 헤더에 싣는 명세 방식과 맞춘다
+- 프론트는 한 저장소, 한 배포: API 호출을 `client.js` 한 곳에 모으고 서버 템플릿을 쓰지 않아 나중에 저장소를 떼어 내도 BASE만 바꾸면 된다
+- CSRF_INVALID에서 요청을 자동으로 다시 보내지 않는다(§10.1: 토큰 재발급 후 재실행 안내). 세션까지 끊겼으면 로그인 화면으로
+
+### 검증
+- `./gradlew test --rerun-tasks`: 209개 통과(DB 테스트 포함). 권한 매트릭스는 §10.2 표 전 항목을 역할 3개로 확인
+- `npm test` 21개 통과, `npm run build` 성공
+- 실제 앱(bootRun)에 임시 비밀번호로 세 역할 로그인: `/me` 역할 일치, 남의 역할 API 403, 내 역할 API는 통과(아직 컨트롤러가 없어 404), 로그아웃 후 `/me` 401, 틀린 비밀번호 `LOGIN_FAILED`, CSRF 없이 로그인 `CSRF_INVALID`, 화면 경로 `/inventory`는 `index.html`, 없는 정적 파일은 404. 로그에 비밀번호 없음. 확인 뒤 임시 계정은 지웠다
+
+### 미해결
+- `dev`에서 `bootRun`이 I0490 설정에서 실패한다: `I0490Properties`의 기본값 `../fixtures/i0490/responses.json`을 `Path`로 바꾸다 오류(테스트는 통과, 실제 서버 시작만 실패). 이 브랜치와 무관하며 찬솔에게 전달. 확인할 때는 `SAFEOO_I0490_FIXTUREPATH`에 절대 경로를 주어 우회했다
+- spring-security-test의 `csrf()` 도우미는 토큰 저장소를 테스트용으로 바꿔 실제 쿠키 발급을 가린다. 인증 테스트는 화면과 같이 `/api/auth/csrf`로 받은 값을 쓴다
+- 프론트 테스트 DOM은 happy-dom(jsdom 29가 vitest 5에서 테스트를 모으지 못함)
+
+### 다음
+- ⑧ PR (검수 예원·찬솔), ⑨ PR #17 검수 반영
+
 ## 2026-12-17 · ⑨ 3-1 기본 Batch 적재
 
 ### 구현
@@ -332,3 +362,121 @@
 - 위 12-17 항목의 "⑩에게 넘길 것" 중 11·12·13줄과 "사업장 간 파일 순서"는 해결. 다음 스캔에야 도착하는 파일(지연 도착)은 여전히 ⑩
 - ⑪(찬솔): `FAILED` 파일이 inbox에 남은 채 다시 스캔되면 `DUPLICATE_FILE`로 `rejected/`에 옮겨져 재시작할 수 없다. 스캔 직후 앱이 종료돼 `RECEIVED`로 남은 파일도 같다
 - `.env`의 `SAFEOO_AI_ENABLED`가 비어 있으면 기본값 `true`가 적용되지 않아 앱이 뜨지 않는다(찬솔에게 공유)
+
+## 2026-12-19 · 데이터 폴더 기본 경로 시작 실패 수정
+
+### 문제
+- #17 merge 후 `dev`에서 기본 설정으로 `bootRun`하면 `safeoo.ingest.data-dir`(`../data`) 바인딩에서 시작이 실패했다. `Path` 타입은 웹 리소스 경로로 먼저 해석되고, 내장 Tomcat이 `/../data`를 거부한다
+- ⑨에서 놓친 이유: 통합 테스트가 절대 경로(임시 폴더)를 쓰고, 앱을 기본 설정으로 띄워 보지 않았다
+
+### 결정과 이유
+- `dataDir`을 문자열로 받고 `inboxDir()` 등에서 `Path`로 바꾼다. #25의 `I0490Properties`와 같은 방식
+- 테스트는 내장 Tomcat을 띄운다. 모의 서블릿 환경(`MockServletContext`)에서는 고치기 전 코드도 통과해 버그를 잡지 못했다
+
+### 검증
+- 고치기 전 `IngestPropertiesTest` 2개 실패 → 고친 뒤 전체 136개 통과(별도 임시 DB)
+- 실제 앱을 기본 데이터 경로로 시작해 health `UP` 확인. `I0490Properties`의 같은 문제는 #25 전이라 fixture 경로를 절대 경로로 줘서 우회
+
+## 2026-12-19 · ⑫ 3-4 처리 안정성·대량 적재
+
+### 구현
+- `simulator/generate_bulk.py`: 1년치 100만 행(사업장별 파일 25개) 생성. 잔량 ≥ 0과 이동 짝을 쓰기 전에 검사
+- `IngestScheduler`: `safeoo.ingest.cron`(기본 10분, `INGEST_CRON`으로 변경, `-`면 끔)마다 `IngestService.runOnce()`
+- `IngestLock`: 적재가 이미 돌고 있으면 건너뛴다. 수동 실행 API(F07-03)는 `IngestAlreadyRunningException`을 409로 바꾸면 된다
+- 스케줄러 스레드 2개: 긴 적재가 다른 주기 작업을 막지 않게
+
+### 결정과 이유
+- 동시 실행 방지는 실행 이력의 상태가 아니라 PostgreSQL advisory lock으로 한다. 앱이 강제 종료되면 이력에는 "실행 중"이 남아 적재가 영영 막히지만, advisory lock은 DB 연결이 끊기면 풀린다
+- chunk는 1000을 유지한다. 5000이 5% 빨랐지만 각 1회 측정이라 오차일 수 있고, chunk가 크면 실패할 때 다시 할 양이 는다
+
+### 처리량 Baseline (NFR-PERF-01: 100만 행 ≤ 30분)
+
+| chunk | 적재 Job 합계 | 처리량 | 가장 긴 파일 |
+|---|---|---|---|
+| 1000 | 251.7초 | 3,974행/초 | 23.9초 |
+| 5000 | 238.2초 | 4,198행/초 | 24.6초 |
+
+- 조건: 실제 앱의 스케줄러로 적재(파일 25개 순차), 1,000,001행, 새 DB, 각 1회. 개발 PC(8코어), Docker PostgreSQL 18 기본 설정(메모리 4GB), 앱 힙 1GB
+- 두 측정 모두 오류 행 0, 음수 재고 0, 원장 합계 ≠ 잔량 0. 파일이 뒤로 갈수록 느려지지 않았다
+
+### 검증
+- `./gradlew test` 138개 통과. 잠금을 끄면 동시 실행 방지 테스트가 실패하는 것을 확인
+
+### 미해결
+- ⑩(음수 재고·충돌 판정)과 ⑪(재시작)이 Writer에 들어오면 처리량이 달라진다. merge 후 같은 파일로 다시 잰다
+- 배치 실행 중 조회 API 응답(NFR-PERF-03)은 ⑭에서 측정
+
+## 2026-12-19 · F07-02 배치 실행 이력·오류 화면
+
+### 구현
+- API(관리자): `GET /api/ops/jobs`·`/jobs/{executionId}`·`/files`·`/files/{fileId}`·`/errors`. Batch 메타 테이블과 `ingest_file`·`ingest_error`를 읽기만 한다
+- 화면 SCR-10(`OpsView.vue`): Job 이력 → 파일 상태 → 오류 행. 탭·필터·페이지는 주소에 둔다
+- 처리량(rows/s) = 읽은 행 수 ÷ Job 실행 시간(NFR-PERF-01과 같은 기준). 실행 중이면 비운다
+
+### 결정과 이유
+- `FailureCauseListener`: 실패한 Job의 종료 메시지를 가장 안쪽 원인으로 바꿔 저장한다. Batch는 스택 트레이스를 2,500자까지만 저장해 DB 오류가 잘리고 "Unable to process chunk"만 남았다
+- 실행과 파일은 Job 파라미터 `fileId`로 잇는다. `ingest_file.job_execution_id`에는 마지막 실행만 남아 재시작 전 실패 실행에서 파일을 찾을 수 없다
+- 실행의 오류 수는 파일의 `error_rows`를 쓴다. Writer가 격리한 행(미등록 LOT)은 Batch skip 수에 들어가지 않는다
+- `ApiAccessRulesTest`는 컨트롤러를 띄우지 않는다. 전부 띄우면 새 컨트롤러가 생길 때마다 서비스 빈이 없어 깨진다
+
+### 검증
+- `./gradlew test` 전체 307개(별도 임시 DB), `npm test` 26개 통과
+- 실제 앱에 관리자로 로그인해 Job 이력·단계·파일·오류 행 화면 확인, 로그인하지 않으면 401
+
+### 미해결
+- 수동 실행·재처리 버튼은 F07-03. 공고 수집 Job(`recallNoticeJob`, 찬솔)에는 `FailureCauseListener`를 붙이지 않았다
+
+## 2026-12-21 · F07-02 리뷰 반영 (PR #31)
+
+### 구현
+- 예원 리뷰: 실행 목록의 "오류" 한 열(`errorCount`)을 둘로 나눴다
+  - `skipCount`(건너뜀, 이 실행): 그 실행의 Step skip 합계. 실행별 값
+  - `fileErrorRows`(파일 오류, 누적): `ingest_file.error_rows`. 같은 파일의 실행은 모두 같은 값
+- 화면 SCR-10 실행 목록 열도 "건너뜀(이 실행)"·"파일 오류(누적)"로 나눴다
+
+### 결정과 이유
+- 전에는 파일의 마지막 실행만 `error_rows`(누적), 그 전 실행은 skip 수(실행별)를 써서 기준이 섞였다. 재시작하면 첫 실행의 오류가 두 번 세어졌다(예: 3 + 5 = 8로 보이지만 실제 5)
+- 실행별로 정확한 오류 수(Writer 격리 행 포함)는 `ingest_error`에 실행 번호가 있어야 한다. 공통 DB 변경이라 이번에는 하지 않고, 기준을 나눠 보여 주는 것으로 끝낸다
+
+### 검증
+- 테스트 추가·수정: `OpsHistoryApiTest`
+  - 재시작: chunk 3, F02의 5번째 chunk에서 원장 INSERT를 실패시킨 뒤 같은 파라미터로 재시작. 두 실행의 `fileErrorRows`는 같고(파일 전체), skip 합은 Writer 격리 행을 뺀 오류 수와 같다(중복 없음)
+  - 단독 적재: `skipCount` = 11 − Writer 격리 행, `fileErrorRows` = 11
+  - `OpsView.test.js`: 두 열이 따로 보이고, 파일이 없는 실행은 "—"
+- `./gradlew test` 전체 310개, `npm test` 27개 통과(로컬 Docker DB)
+- 테스트가 실제로 잡는지 확인: 실행 목록 SQL을 예전 방식(마지막 실행만 `error_rows`)으로 되돌리면 `OpsHistoryApiTest` 2개(재시작, 단독 적재)가 실패. 원복 후 통과
+- `.env`의 `SAFEOO_AI_ENABLED=false`로 돌리면 `RecallNoticeJobTest` 5개가 실패한다(AI 단계가 꺼짐). 테스트는 `true`(기본값)로 돌려야 한다
+
+### 미해결
+- Writer가 격리한 행(미등록 LOT)은 실행별 skip 수에 잡히지 않는다. 실행별 오류 수가 필요하면 `ingest_error`에 실행 번호를 두는 안을 ⑪·F07-03과 함께 제안한다
+
+## 2026-12-21 · F07-01 운영 대시보드
+
+### 구현
+- `GET /api/ops/dashboard`(`OpsDashboardController` → `OpsDashboardService`): 역할에 허용된 카드만 돌려준다(§3.2 F07 행, §9.1)
+  - 재고관리: 재고 요약·임박·불일치 / 품질관리: 재고 요약·신규 공고·검토 대기 / 관리자: 5개. 순서는 §10.1 기본 정렬
+  - 카드마다 `count`, `dataAsOf`, `filter`(연결 목록의 쿼리 파라미터 그대로), `feedWarning`. 임박 카드는 `expiredCount`(만료 LOT, 임박에서 제외)
+  - `freshness`: 미수신·지연·순번 누락 사업장 수와 `warning`
+- 화면 SCR-02(`DashboardView.vue`): "준비 중"을 실제 건수로. 기준 시각(KST), 최신성 경고 배지·안내, 로딩 스켈레톤, 0건, 오류 후 다시 조회. 카드를 누르면 `filter`를 쿼리로 넘긴다
+- `roles.js` 카드에 API 카드 `key`를 붙였다
+
+### 결정과 이유
+- **재고 카드 3개는 상세 목록과 같은 조회(`InventoryQueryService`)를 같은 초기 필터로 부른다**: 인수 조건이 "카드 수치 = 상세 화면 건수"다. 같은 SQL을 따로 쓰면 목록 쪽이 바뀔 때 어긋난다. total·dataAsOf를 그대로 쓴다(size 1로 불러 행은 버린다)
+- **임박 카드는 기준일(오늘 KST)을 filter에 명시한다**: 카드를 본 뒤 자정이 지나 목록을 열어도 같은 기준일로 센다(§9.1 "카드와 같은 기준일")
+- **신규 공고 기간**: 6일 전 00:00 KST ~ 조회 시각, `first_seen_at` 기준(수정은 제외). 계산한 시작·종료를 `firstSeenFrom`·`firstSeenTo`로 넘긴다(§10.2 `/api/notices` 파라미터 이름)
+- **공고 카드 기준 시각**: 공고 최초 수집·변경 시각과 마지막 `recallNoticeJob` 완료 시각 중 늦은 것. 검토 대기는 후보 검토 시각(`reviewed_at`)까지 포함(§10.1)
+- **최신성 경고는 재고 카드에만**: 재고 카드의 원천은 사업장 파일이고, 공고 카드의 원천은 식약처 수집이라 사업장 수신 상태와 무관하다
+- 카드 건수와 기준 시각이 같은 시점을 보도록 REPEATABLE READ 한 트랜잭션에서 읽는다
+
+### 검증
+- `OpsDashboardApiTest` 6개(실제 PostgreSQL, Clock 2027-05-15 10:00 KST 고정). 기대값은 §9.1 정의와 샘플에서 계산
+  - 샘플 F01·D01 적재 후: 재고 요약 2(F01, D01), 임박 3(M0412 05-19, P0123×2 06-12), 만료 1(M0101 03-01), 불일치 2(MISMATCH·OVERDUE, RECEIVED 제외)
+  - 신규 공고 2(경계: 05-09 00:00 포함, 05-08 23:59:59와 10:00:01 제외, 기간 밖에서 수정된 공고 제외), 검토 대기 2(PENDING 후보 2개인 공고도 1건, REJECTED만 있는 공고 제외)
+  - 재고 카드 3개를 카드 filter로 연 목록 API의 total·dataAsOf와 비교, 역할별 카드, 빈 DB 0건, 최신성 경고가 `/api/freshness`와 일치
+- 로직을 망가뜨려 확인: 검토 대기를 후보 수로 → 실패, 신규 공고를 수정 시각으로 → 실패, 만료를 임박 조건으로 → 처음엔 통과(임박·만료가 우연히 둘 다 2). 기준일을 옮겨 임박 3·만료 1이 되게 테스트를 보강한 뒤 실패 확인. 프론트는 카드 링크에서 filter를 빼면 실패
+- `./gradlew test` 316개, `npm test` 47개 통과, `npm run build` 성공
+
+### 미해결
+- 공고 목록 API(F05-02, 찬솔)가 아직 없다. 목록을 만들 때 신규 공고·검토 대기를 이 카드(`OpsDashboardMapper`)와 같은 조건으로 세야 카드 = 목록 total이 된다. 쿼리 이름은 §10.2대로 `firstSeenFrom`·`firstSeenTo`(ISO-8601, +09:00)와 `candidateStatus=PENDING`
+- `match_candidate`에 생성 시각이 없어, 수동 추가 후보(F06-05)가 생긴 시각은 검토 대기 기준 시각에 반영되지 않는다. 필요하면 `created_at` 추가를 공통 DB 변경으로 제안
+- 재고 요약 카드는 행 수만 보여 준다. §9.1의 "재고 수량 합계"(EA·KG) 별도 지표는 넣지 않았다

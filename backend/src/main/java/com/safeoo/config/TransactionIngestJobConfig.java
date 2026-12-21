@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import com.safeoo.batch.FailureCauseListener;
 import com.safeoo.batch.ingest.IngestFileJobListener;
 import com.safeoo.batch.ingest.IngestFileMover;
 import com.safeoo.batch.ingest.IngestSkipListener;
@@ -53,7 +54,9 @@ public class TransactionIngestJobConfig {
     @Bean
     Job transactionIngestJob(JobRepository jobRepository, Step loadStep, Step finalizeStep, IngestFileDao fileDao) {
         return new JobBuilder(JOB_NAME, jobRepository)
+                // 종료 리스너는 등록의 반대 순서로 돈다. 원인을 먼저 정리해야 파일 메시지에도 같은 원인이 남는다
                 .listener(new IngestFileJobListener(fileDao))
+                .listener(new FailureCauseListener())
                 .start(loadStep)
                 .next(finalizeStep)
                 .build();
