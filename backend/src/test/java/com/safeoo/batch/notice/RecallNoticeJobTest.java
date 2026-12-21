@@ -2,7 +2,10 @@ package com.safeoo.batch.notice;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -13,17 +16,23 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.util.FileSystemUtils;
 import org.springframework.web.client.ResourceAccessException;
 
 import com.safeoo.ai.MatchResult;
@@ -41,7 +50,6 @@ import com.safeoo.service.notice.i0490.I0490Client;
 import com.safeoo.service.notice.i0490.I0490Fixtures;
 import com.safeoo.service.notice.i0490.I0490Page;
 import com.safeoo.service.notice.i0490.I0490Row;
-
 /**
  * recallNoticeJob 통합 테스트 (실제 PostgreSQL). 장애 복구 시나리오 RC-11~16, RC-21~24, RC-26
  * (docs/RECOVERY_SCENARIOS.md)를 확인한다. I0490과 LLM은 가짜 구현으로 바꾸고, 입력은 실제 응답 fixture 5건을 쓴다.
@@ -71,6 +79,9 @@ class RecallNoticeJobTest {
     @Autowired
     FakeMatcher matcher;
 
+    @Value("${safeoo.report.dir}")
+    String reportDir;
+
     List<I0490Row> rows;
 
     @TestConfiguration
@@ -97,7 +108,8 @@ class RecallNoticeJobTest {
 
     @BeforeEach
     void reset() {
-        jdbc.execute("TRUNCATE recall_notice, match_candidate, ai_call_log, item RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE recall_notice, match_candidate, ai_call_log, item, report RESTART IDENTITY CASCADE");
+        FileSystemUtils.deleteRecursively(Path.of(reportDir).toFile());
         jdbc.execute("TRUNCATE batch_step_execution_context, batch_step_execution, batch_job_execution_context, "
                 + "batch_job_execution_params, batch_job_execution, batch_job_instance CASCADE");
         jdbc.update("INSERT INTO item (item_code, item_type, name, unit, barcode, report_no) VALUES "
@@ -379,6 +391,87 @@ class RecallNoticeJobTest {
                 .containsEntry(REPORT_NO_SEQ, "RULE_MATCHED")
                 .containsEntry(BARCODE_SEQ, "NO_MATCH");
         assertThat(count("match_candidate")).isEqualTo(2);
+    }
+
+    // --- F09-01 위험 브리핑 PDF (pdfReportStep) ---
+
+    @Test
+    @DisplayName("F09-01: 수집 Job 마지막에 그날 브리핑 PDF를 만들고 report에 성공으로 남긴다. 요약 실패 공고는 '요약 실패-원문 참조'")
+    void pdfReport_generated() throws Exception {
+        summarizer.failing.add("3000238597");
+
+        JobExecution run = service.run(RUN_DATE);
+
+        assertThat(run.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(stepNames(run)).endsWith("aiMatchStep", "pdfReportStep");
+        Map<String, Object> report = jdbc.queryForMap("SELECT report_type, report_date::text AS d, file_path, status, "
+                + "job_execution_id FROM report");
+        assertThat(report).containsEntry("report_type", "RISK_BRIEF").containsEntry("d", "2026-12-16")
+                .containsEntry("file_path", "2026/20261216_risk_brief.pdf").containsEntry("status", "SUCCESS")
+                .containsEntry("job_execution_id", run.getId());
+        String text = pdfText(Path.of(reportDir, "2026", "20261216_risk_brief.pdf"));
+        assertThat(text).contains("일일 위험 브리핑 · 2026-12-16", "요약 실패-원문 참조", "규칙 일치");
+        assertThat(text.replaceAll("\\s+", " ")).contains("신규 공고 5");
+    }
+
+    @Test
+    @DisplayName("RC-15·F09: 완료한 날짜를 다시 돌리면 같은 보고서 행·파일을 덮어쓴다(행 증가 0)")
+    void pdfReport_rerunOverwrites() throws Exception {
+        service.run(RUN_DATE);
+        String firstCreated = jdbc.queryForObject("SELECT created_at::text FROM report", String.class);
+
+        JobExecution again = service.run(RUN_DATE);
+
+        assertThat(again.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(count("report")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT job_execution_id FROM report", Long.class)).isEqualTo(again.getId());
+        assertThat(jdbc.queryForObject("SELECT created_at::text FROM report", String.class)).isNotEqualTo(firstCreated);
+        try (var files = Files.list(Path.of(reportDir, "2026"))) {
+            assertThat(files.map(f -> f.getFileName().toString())).containsExactly("20261216_risk_brief.pdf");
+        }
+    }
+
+    @Test
+    @DisplayName("PDF를 만들다 실패하면 보고서는 FAILED, Job은 FAILED. 같은 날짜로 재시작하면 pdfReportStep만 다시 돌아 성공한다")
+    void pdfReport_failureThenRestartOnlyPdfStep() throws Exception {
+        // 연도 폴더 자리에 파일이 있어 PDF를 쓸 수 없다(디스크·권한 장애 대신)
+        Files.createDirectories(Path.of(reportDir));
+        Path blocker = Files.writeString(Path.of(reportDir, "2026"), "not a directory");
+
+        JobExecution failed = service.run(RUN_DATE);
+
+        assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(stepStatus(failed, "aiSummaryStep")).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(stepStatus(failed, "pdfReportStep")).isEqualTo(BatchStatus.FAILED);
+        assertThat(jdbc.queryForObject("SELECT status FROM report", String.class)).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT file_path FROM report", String.class)).isNull();
+        Snapshot before = snapshot();
+
+        Files.delete(blocker);
+        JobExecution restarted = service.run(RUN_DATE);
+
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(restarted.getJobInstanceId()).isEqualTo(failed.getJobInstanceId());
+        assertThat(stepNames(restarted)).containsExactly("pdfReportStep");
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(summarizer.calls).hasSize(5);
+        assertThat(jdbc.queryForObject("SELECT status FROM report", String.class)).isEqualTo("SUCCESS");
+        assertThat(Files.isRegularFile(Path.of(reportDir, "2026", "20261216_risk_brief.pdf"))).isTrue();
+    }
+
+    private static List<String> stepNames(JobExecution execution) {
+        return execution.getStepExecutions().stream().map(StepExecution::getStepName).toList();
+    }
+
+    private static BatchStatus stepStatus(JobExecution execution, String step) {
+        return execution.getStepExecutions().stream().filter(s -> s.getStepName().equals(step)).findFirst()
+                .orElseThrow().getStatus();
+    }
+
+    private static String pdfText(Path pdf) throws IOException {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            return new PDFTextStripper().getText(doc);
+        }
     }
 
     // --- 결과 비교 (RECOVERY_SCENARIOS §1.1 공고 항목 + 후보·요약 상태) ---
