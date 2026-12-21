@@ -22,6 +22,11 @@ spring:
     job:
       # 앱 시작 때 Job을 자동 실행하지 않는다. 실행은 스케줄러·수동 실행 API가 한다(F02-08, F07-03).
       enabled: false
+  task:
+    scheduling:
+      pool:
+        # 기본값 1이면 긴 적재가 도는 동안 다른 주기 작업(공고 수집 등)이 밀린다
+        size: 2
   jackson:
     time-zone: Asia/Seoul
   ai:
@@ -37,6 +42,15 @@ spring:
         model: ${LLM_MODEL:gpt-4.1-mini}
         temperature: 0
 
+server:
+  servlet:
+    session:
+      # 로그인 세션 (F08, PROJECT_SPEC §10.1). 화면과 API가 같은 출처라 Lax로 충분하다
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: lax
+
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   configuration:
@@ -49,10 +63,22 @@ management:
         include: health
   endpoint:
     health:
-      # 로컬 확인용으로 DB 상태까지 보여준다. F08 인증 적용 때 다시 정한다.
-      show-details: always
+      # 상태(UP/DOWN)는 누구나, DB 등 세부 정보는 관리자 로그인 때만 보여준다 (F08)
+      show-details: when-authorized
+      roles: ADMIN
 
 safeoo:
+  # 로그인 (F08). 역할별 시연 계정 3개(inventory·quality·admin)를 이 비밀번호로 만든다. 비어 있으면 만들지 않는다
+  auth:
+    demo-password: ${DEMO_USER_PASSWORD:}
+  # 거래 파일 적재 (PROJECT_SPEC §8.2 파일, §10.3 transactionIngestJob)
+  ingest:
+    # inbox/·archive/·rejected/의 상위 폴더. backend/에서 실행(gradlew)하면 저장소의 data/
+    data-dir: ${INGEST_DATA_DIR:../data}
+    # loadStep chunk 크기 = 커밋 단위
+    chunk-size: ${INGEST_CHUNK_SIZE:1000}
+    # 주기 적재(F02-08). 데모는 INGEST_CRON에 "0 */1 * * * *"(1분), "-"면 끔
+    cron: ${INGEST_CRON:0 */10 * * * *}
   # 식약처 I0490 (PROJECT_SPEC §8.5, §10.7). 키는 루트 .env의 I0490_API_KEY. 없으면 앱은 뜨고 수집할 때 실패한다
   i0490:
     # http: 실제 호출 / fixture: ../fixtures/i0490/responses.json (키 없는 로컬 시연)

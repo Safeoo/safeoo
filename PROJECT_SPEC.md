@@ -35,7 +35,7 @@
 
 ## 2. 필수 요건
 
-핵심 기술: **Spring Batch**(주기 수집·가공 저장·AI 요약·PDF 생성·스케줄러를 모두 구현), **Spring AI**(LLM 연동과 Tool Calling, Planner 제외). 프론트는 HTML/CSS/JS + fetch. DEC-001~003, DEC-005.
+핵심 기술: **Spring Batch**(주기 수집·가공 저장·AI 요약·PDF 생성·스케줄러를 모두 구현), **Spring AI**(LLM 연동과 Tool Calling, Planner 제외). 프론트는 Vue 3 + Vite. DEC-001~003, DEC-005.
 
 | ID | 요건 | 대응 기능 | 비고 |
 |---|---|---|---|
@@ -182,7 +182,7 @@ AC 표기: **G**iven / **W**hen / **T**hen.
 |---|---|---|---|---|
 | F08-01 | 로그인/로그아웃 (세션, seed 계정 3종) | MUST | - | 미인증 API 호출 401 |
 | F08-02 | 역할 기반 접근 제어 (§3.2) | MUST | F08-01 | 권한 없는 호출 403, 매트릭스 전 항목 테스트 |
-| F08-03 | 사용자 관리 화면 | COULD | F08-01 | 제외(seed SQL로 관리) |
+| F08-03 | 사용자 관리 화면 | COULD | F08-01 | 제외(앱 시작 시 데모 계정 seed, 비밀번호는 `.env`의 `DEMO_USER_PASSWORD`) |
 
 ### F09 위험 브리핑 보고서 (R-06)
 
@@ -652,7 +652,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 | SCR-09 보고서 | 품질관리·관리자 | 보고서 일자·생성 상태·실패 안내·PDF 다운로드 | 조회 기간 | 보고서 유형×일자 유일성, 파일 및 생성 Job 연결 |
 | SCR-10 운영 | 관리자 | Job 실행 시각·상태·처리량·실패 원인, 파일·사업장·처리 상태, 오류 행 번호·코드·메시지, 재처리 결과 | Job명·파일 상태·파일 ID·오류 상태. Job → 관련 파일 → 오류 행 → 재처리 결과 | 실행 ID→파일→오류 연결, 원본과 재처리 실행 결과 연결 |
 
-프론트엔드: Spring Boot 정적 리소스로 제공하는 HTML/CSS/JS(ES6+, fetch + async/await), 화면당 HTML 1개 + 공통 `app.js`(fetch 래퍼·오류 처리·권한 메뉴). (DEC-005)
+프론트엔드: Vue 3 + Vite SPA(`frontend/`). 빌드 결과를 Spring Boot 정적 리소스로 제공하고, 화면 경로는 `index.html`로 돌려 라우터가 처리한다. 모든 API 호출은 공통 API 클라이언트(`frontend/src/api/client.js`: fetch 래퍼·CSRF·오류 처리) 한 곳을 지나고, 역할별 메뉴·화면 권한은 `frontend/src/auth/roles.js`에 둔다. (DEC-005)
 
 ---
 
@@ -669,6 +669,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 | 오류 코드 | HTTP | 의미 |
 |---|---|---|
 | AUTH_REQUIRED | 401 | 미인증 |
+| LOGIN_FAILED | 401 | 아이디·비밀번호 불일치 또는 비활성 계정(어느 쪽인지 구분하지 않음) |
 | FORBIDDEN | 403 | 권한 없음 |
 | CSRF_INVALID | 403 | CSRF 토큰 누락 또는 불일치 |
 | NOT_FOUND | 404 | 대상 없음 |
@@ -714,7 +715,7 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
 
 - 로그인 성공 후 `GET /api/auth/me`로 사용자 ID·이름·역할을 읽고 메뉴를 구성한다. 로그인 실패는 로그인 화면에 표시한다. 보호 API의 `401 AUTH_REQUIRED`는 로그인 화면으로 이동하고, `403 FORBIDDEN`은 접근 제한을 안내한다. 메뉴·버튼 권한과 별도로 API에서 역할을 검사한다.
 - 최초 진입과 로그인 전에 공개 `GET /api/auth/csrf`로 토큰을 발급한다. 서버는 토큰을 생성해 `204`, `Set-Cookie: XSRF-TOKEN=…`, `Cache-Control: no-store`로 응답한다.
-- 공통 `app.js`는 동일 출처의 `POST`·`PUT`·`PATCH`·`DELETE` 요청 직전에 `XSRF-TOKEN` 쿠키를 읽어 `X-XSRF-TOKEN` 헤더로 전송한다. 로그인·로그아웃도 CSRF 검증 대상이다. 토큰 쿠키는 스크립트에서 읽을 수 있게 하고, 세션 쿠키 `JSESSIONID`는 `HttpOnly`와 `SameSite=Lax`를 사용한다.
+- 공통 API 클라이언트는 동일 출처의 `POST`·`PUT`·`PATCH`·`DELETE` 요청 직전에 `XSRF-TOKEN` 쿠키를 읽어 `X-XSRF-TOKEN` 헤더로 전송한다. 로그인·로그아웃도 CSRF 검증 대상이다. 토큰 쿠키는 스크립트에서 읽을 수 있게 하고, 세션 쿠키 `JSESSIONID`는 `HttpOnly`와 `SameSite=Lax`를 사용한다.
 - 로그인·로그아웃 성공 직후 CSRF 발급 API를 다시 호출하고 새 토큰을 받은 뒤 이동한 화면을 초기화한다.
 - 토큰 누락·불일치에는 `403 CSRF_INVALID`를 반환한다. 세션이 유효하면 토큰을 새로 발급하고 기존 입력을 유지한 채 재실행을 안내한다. 세션이 만료됐으면 로그인 화면으로 이동한다.
 
@@ -864,7 +865,7 @@ I0490 설정은 F05-01, LLM 설정은 F06-01 PR에서 넣었다. 값은 `.env` �
 | DB | PostgreSQL 18 + Flyway(DDL 버전 관리) | 멱등 적재(`ON CONFLICT`·`RETURNING`), 트랜잭션 DDL (DEC-019) / 팀 스키마 동기화 |
 | AI | Spring AI (OpenAI 호환), Jackson | Spring 기반 LLM·Tool Calling 지원, 벤더 비종속 |
 | PDF·HTML | Openhtmltopdf, Jsoup | HTML 템플릿 기반 PDF, 공고 HTML 정제 |
-| 프론트 | HTML/CSS/JS(fetch), Spring Boot 정적 제공 | 빌드 도구 불필요, 2주 일정 |
+| 프론트 | Vue 3 + Vite, 빌드 결과를 Spring Boot 정적 제공 | 팀 선택(고정). 배포는 백엔드 하나, API 호출은 한 모듈에 모아 저장소 분리 가능 |
 | Simulator | Python 3.11+ (표준 라이브러리 + Faker 선택) | 데이터 생성 스크립트에 적합 |
 | 실행 환경 | 로컬 + Docker Compose(PostgreSQL) | 비용 0, 3인 동일 환경 |
 
@@ -881,7 +882,7 @@ flowchart LR
         JOB --> SVC
         JOB --> AIM
         SVC --> DAO[MyBatis DAO]
-        WEB[정적 웹 HTML/JS]
+        WEB[Vue SPA 정적 제공]
     end
     IN --> JOB
     JOB --> OUT
@@ -895,7 +896,7 @@ flowchart LR
 
 - **배포 단위(DEC-006)**: API와 Batch를 하나의 Spring Boot 애플리케이션으로 운영(프로파일로 스케줄 on/off). 2주·3인에서 구성 단순화. 배치가 API 응답에 주는 영향은 NFR-PERF-03으로 측정하고, 문제 시 `batch` 프로파일 별도 프로세스로 분리(같은 jar, 재검토 조건).
 - 패키지(R-02): `config`, `scheduler`, `batch.tasklet`, `batch.ingest`, `pdf`, `ai`(tool, config – planner는 미적용), `domain`, `dao`, `service`, `controller`.
-- 저장소 구조(제안): `/backend`, `/simulator`, `/docker-compose.yml`, `/data`(gitignore), `/docs`, `PROJECT_SPEC.md`.
+- 저장소 구조(제안): `/backend`, `/frontend`(Vue), `/simulator`, `/docker-compose.yml`, `/data`(gitignore), `/docs`, `PROJECT_SPEC.md`.
 - 보안: `.env`(gitignore) + `.env.example`, DB 앱 계정은 safeoo 스키마 DML/DDL만, 로그에서 키·비밀번호 마스킹.
 - 운영: Spring Boot Actuator(health) + SCR-10. Prometheus/Grafana, Nginx, Kafka, Redis, Kubernetes, CI/CD는 도입하지 않음(DEC-014).
 
@@ -1188,7 +1189,7 @@ WHERE NOT EXISTS (
 | DEC-002 | 핵심 기술 | Spring Batch 중심, R-03~R-07 전부 MUST | 핵심 과제(대용량 배치·증분 적재·멱등성·장애 복구)와 직접 일치, AI 요약·PDF·스케줄러를 업무 흐름에 자연스럽게 포함 | 설계 결정 | Spring AI 기능 비중을 높여야 하면 F06-03을 MUST로 상향 |
 | DEC-003 | AI 기술 | Spring AI로 AI 기능 구현, Tool Calling 구조(R-14) 목표, Planner 제외 | Tool Calling 기반 후보 탐색, 2주 일정 | 설계 결정 | 일정 여유 시 F06-03 구현 |
 | DEC-004 | 일정 | 2주, 개발 12-14~12-23, 발표 12-24 | 팀 확인 "2주", 기준일 12-10 | 기간 확정(팀)/날짜 가정 | 실제 일정 확인 시 WBS·간트 갱신 |
-| DEC-005 | 기술 스택 | Java17·Spring Boot·Spring Batch·Scheduler·MyBatis·PostgreSQL(DEC-019, 처음 결정은 MySQL)·Spring AI·Jsoup·Openhtmltopdf, 프론트 HTML/CSS/JS | 팀 공통 역량(Spring·MyBatis·MySQL), 배치·AI·PDF 요구에 맞는 라이브러리, 빌드 없는 프론트 | 설계 결정 | 팀이 Vue 등 선호 시 프론트만 교체 가능(API 동일) |
+| DEC-005 | 기술 스택 | Java17·Spring Boot·Spring Batch·Scheduler·MyBatis·PostgreSQL(DEC-019, 처음 결정은 MySQL)·Spring AI·Jsoup·Openhtmltopdf, 프론트 Vue 3 + Vite(⑧, 처음 결정은 HTML/CSS/JS) | 팀 공통 역량(Spring·MyBatis·MySQL), 배치·AI·PDF 요구에 맞는 라이브러리, 프론트는 팀 선택 | 설계 결정 | API가 같으므로 프론트만 교체·분리 가능 |
 | DEC-006 | 배포 단위 | API+Batch 단일 Spring Boot 앱, 로컬 + Docker Compose(PostgreSQL) | 3인·2주 복잡도, 비용 0 | 설계 결정 | 배치 중 API p95 > 2초면 batch 프로세스 분리 |
 | DEC-007 | 파일 전달·멱등 | 공유 디렉터리, `.tmp→rename→.done`, 파일명+sha256 파일 멱등, (site, txn_id) 거래 멱등, 파일당 JobInstance | 배치 재시작·중복 방지 단순화 | 설계 결정 | 다중 서버 배포 시 SFTP/오브젝트 스토리지 검토 |
 | DEC-008 | AI 적용 범위 | 공고 요약(배치) + 후보 매칭(Tool Calling) 필수, 영향 분석 선택. AI는 읽기 전용, 사람 승인 | AI 필수 요건(R-09), 회수 판단의 책임은 사람에게 | 설계 결정 | AI 평가 지표 미달 시 규칙 매칭 강화·프롬프트 개선 |
