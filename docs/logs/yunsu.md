@@ -405,3 +405,47 @@
 ### 미해결
 - ⑩(음수 재고·충돌 판정)과 ⑪(재시작)이 Writer에 들어오면 처리량이 달라진다. merge 후 같은 파일로 다시 잰다
 - 배치 실행 중 조회 API 응답(NFR-PERF-03)은 ⑭에서 측정
+
+## 2026-12-19 · F07-02 배치 실행 이력·오류 화면
+
+### 구현
+- API(관리자): `GET /api/ops/jobs`·`/jobs/{executionId}`·`/files`·`/files/{fileId}`·`/errors`. Batch 메타 테이블과 `ingest_file`·`ingest_error`를 읽기만 한다
+- 화면 SCR-10(`OpsView.vue`): Job 이력 → 파일 상태 → 오류 행. 탭·필터·페이지는 주소에 둔다
+- 처리량(rows/s) = 읽은 행 수 ÷ Job 실행 시간(NFR-PERF-01과 같은 기준). 실행 중이면 비운다
+
+### 결정과 이유
+- `FailureCauseListener`: 실패한 Job의 종료 메시지를 가장 안쪽 원인으로 바꿔 저장한다. Batch는 스택 트레이스를 2,500자까지만 저장해 DB 오류가 잘리고 "Unable to process chunk"만 남았다
+- 실행과 파일은 Job 파라미터 `fileId`로 잇는다. `ingest_file.job_execution_id`에는 마지막 실행만 남아 재시작 전 실패 실행에서 파일을 찾을 수 없다
+- 실행의 오류 수는 파일의 `error_rows`를 쓴다. Writer가 격리한 행(미등록 LOT)은 Batch skip 수에 들어가지 않는다
+- `ApiAccessRulesTest`는 컨트롤러를 띄우지 않는다. 전부 띄우면 새 컨트롤러가 생길 때마다 서비스 빈이 없어 깨진다
+
+### 검증
+- `./gradlew test` 전체 307개(별도 임시 DB), `npm test` 26개 통과
+- 실제 앱에 관리자로 로그인해 Job 이력·단계·파일·오류 행 화면 확인, 로그인하지 않으면 401
+
+### 미해결
+- 수동 실행·재처리 버튼은 F07-03. 공고 수집 Job(`recallNoticeJob`, 찬솔)에는 `FailureCauseListener`를 붙이지 않았다
+
+## 2026-12-21 · F07-02 리뷰 반영 (PR #31)
+
+### 구현
+- 예원 리뷰: 실행 목록의 "오류" 한 열(`errorCount`)을 둘로 나눴다
+  - `skipCount`(건너뜀, 이 실행): 그 실행의 Step skip 합계. 실행별 값
+  - `fileErrorRows`(파일 오류, 누적): `ingest_file.error_rows`. 같은 파일의 실행은 모두 같은 값
+- 화면 SCR-10 실행 목록 열도 "건너뜀(이 실행)"·"파일 오류(누적)"로 나눴다
+
+### 결정과 이유
+- 전에는 파일의 마지막 실행만 `error_rows`(누적), 그 전 실행은 skip 수(실행별)를 써서 기준이 섞였다. 재시작하면 첫 실행의 오류가 두 번 세어졌다(예: 3 + 5 = 8로 보이지만 실제 5)
+- 실행별로 정확한 오류 수(Writer 격리 행 포함)는 `ingest_error`에 실행 번호가 있어야 한다. 공통 DB 변경이라 이번에는 하지 않고, 기준을 나눠 보여 주는 것으로 끝낸다
+
+### 검증
+- 테스트 추가·수정: `OpsHistoryApiTest`
+  - 재시작: chunk 3, F02의 5번째 chunk에서 원장 INSERT를 실패시킨 뒤 같은 파라미터로 재시작. 두 실행의 `fileErrorRows`는 같고(파일 전체), skip 합은 Writer 격리 행을 뺀 오류 수와 같다(중복 없음)
+  - 단독 적재: `skipCount` = 11 − Writer 격리 행, `fileErrorRows` = 11
+  - `OpsView.test.js`: 두 열이 따로 보이고, 파일이 없는 실행은 "—"
+- `./gradlew test` 전체 310개, `npm test` 27개 통과(로컬 Docker DB)
+- 테스트가 실제로 잡는지 확인: 실행 목록 SQL을 예전 방식(마지막 실행만 `error_rows`)으로 되돌리면 `OpsHistoryApiTest` 2개(재시작, 단독 적재)가 실패. 원복 후 통과
+- `.env`의 `SAFEOO_AI_ENABLED=false`로 돌리면 `RecallNoticeJobTest` 5개가 실패한다(AI 단계가 꺼짐). 테스트는 `true`(기본값)로 돌려야 한다
+
+### 미해결
+- Writer가 격리한 행(미등록 LOT)은 실행별 skip 수에 잡히지 않는다. 실행별 오류 수가 필요하면 `ingest_error`에 실행 번호를 두는 안을 ⑪·F07-03과 함께 제안한다
