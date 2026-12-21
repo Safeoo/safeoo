@@ -53,7 +53,7 @@ export function checkAccess(meta, user) {
 const CARDS = [
   { title: '재고 요약', to: '/inventory', roles: ALL },
   { title: '소비기한 임박', to: '/inventory/expiring', roles: [INV, ADM] },
-  { title: '이동 불일치', to: '/inventory/movements', roles: [INV, ADM] },
+  { title: '이동 불일치', to: '/inventory/movements?tab=discrepancies', roles: [INV, ADM] },
   { title: '신규 공고', to: '/notices', roles: [QA, ADM] },
   { title: '검토 대기', to: '/notices', roles: [QA, ADM] },
 ]
