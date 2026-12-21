@@ -50,12 +50,13 @@ export function checkAccess(meta, user) {
 }
 
 /** 대시보드 카드(§9.1). 순서는 §10.1 기본 정렬: 재고 요약 → 임박 → 불일치 → 신규 공고 → 검토 대기. */
+// key는 GET /api/ops/dashboard 응답의 카드 key. 이동할 때 to에 응답의 초기 필터(filter)를 쿼리로 더한다.
 const CARDS = [
-  { title: '재고 요약', to: '/inventory', roles: ALL },
-  { title: '소비기한 임박', to: '/inventory/expiring', roles: [INV, ADM] },
-  { title: '이동 불일치', to: '/inventory/movements?tab=discrepancies', roles: [INV, ADM] },
-  { title: '신규 공고', to: '/notices', roles: [QA, ADM] },
-  { title: '검토 대기', to: '/notices', roles: [QA, ADM] },
+  { key: 'INVENTORY_SUMMARY', title: '재고 요약', to: '/inventory', roles: ALL },
+  { key: 'EXPIRING', title: '소비기한 임박', to: '/inventory/expiring', roles: [INV, ADM] },
+  { key: 'TRANSFER_DISCREPANCY', title: '이동 불일치', to: '/inventory/movements?tab=discrepancies', roles: [INV, ADM] },
+  { key: 'NEW_NOTICES', title: '신규 공고', to: '/notices', roles: [QA, ADM] },
+  { key: 'PENDING_REVIEW', title: '검토 대기', to: '/notices', roles: [QA, ADM] },
 ]
 
 export function dashboardCards(role) {
