@@ -1,11 +1,14 @@
 package com.safeoo.batch.notice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -15,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+
+import javax.sql.DataSource;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -46,6 +51,7 @@ import com.safeoo.domain.notice.NoticeSummary.HazardType;
 import com.safeoo.domain.notice.NoticeSummary.Severity;
 import com.safeoo.domain.notice.RecallNotice;
 import com.safeoo.service.notice.RecallNoticeService;
+import com.safeoo.service.notice.RecallNoticeService.AlreadyRunningException;
 import com.safeoo.service.notice.i0490.I0490Client;
 import com.safeoo.service.notice.i0490.I0490Fixtures;
 import com.safeoo.service.notice.i0490.I0490Page;
@@ -78,6 +84,9 @@ class RecallNoticeJobTest {
 
     @Autowired
     FakeMatcher matcher;
+
+    @Autowired
+    DataSource dataSource;
 
     @Value("${safeoo.report.dir}")
     String reportDir;
@@ -457,6 +466,20 @@ class RecallNoticeJobTest {
         assertThat(summarizer.calls).hasSize(5);
         assertThat(jdbc.queryForObject("SELECT status FROM report", String.class)).isEqualTo("SUCCESS");
         assertThat(Files.isRegularFile(Path.of(reportDir, "2026", "20261216_risk_brief.pdf"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("공고 수집이 이미 돌고 있으면(잠금) 새 실행은 바로 AlreadyRunningException이고 실행 이력도 남기지 않는다")
+    void alreadyRunning_rejected() throws Exception {
+        try (Connection other = dataSource.getConnection(); Statement st = other.createStatement()) {
+            st.execute("SELECT pg_advisory_lock(5200051)");
+
+            assertThatThrownBy(() -> service.run(RUN_DATE)).isInstanceOf(AlreadyRunningException.class);
+            assertThat(count("batch_job_execution")).isZero();
+
+            st.execute("SELECT pg_advisory_unlock(5200051)");
+        }
+        assertThat(service.run(RUN_DATE).getStatus()).isEqualTo(BatchStatus.COMPLETED);
     }
 
     private static List<String> stepNames(JobExecution execution) {
