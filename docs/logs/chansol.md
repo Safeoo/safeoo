@@ -210,3 +210,38 @@
 
 ### 다음
 - 12-18: F06-02 AI 후보 매칭
+
+## 2026-12-23 · ⑪ 3-3 거래 적재 장애 복구 (RC-01~09)
+
+### 구현
+- 끊긴 실행 정리: 적재 잠금 안에서 실행 중으로 남은 Batch 실행을 `JobOperator.recover`로 FAILED, 처리 중 파일을 FAILED로 바꾼다(`IngestService.recoverInterrupted`)
+- 실패 파일 자동 재시작: `FAILED` 파일을 `RECEIVED`와 함께 생성 시각 순으로 같은 fileId로 실행한다. 같은 파일은 자동으로 3번까지
+- 롤백을 확인하지 못한 실행(UNKNOWN)은 재시작 전에 FAILED로 정리(`releaseUnknown`)
+- 스캔 수정: 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED, 같은 해시)을 DUPLICATE_FILE로 옮기지 않는다
+- 오류 행 재처리 `IngestReprocessService`(F02-06). API(`POST /api/ops/errors/reprocess`, F07-03)는 윤수 운영 화면에서 붙인다
+- `IngestRecoveryTest` 11개, `docs/RECOVERY_SCENARIOS.md` 자동화 표시와 복구 방식
+
+### 결정과 이유
+- **⑩(#33) 브랜치 위에 쌓았다**: ⑪은 ⑨⑩ 뒤 작업이고(TEAM_PLAN §2), RC-08(순번 누락)과 `TxnWriter`·`IngestService` 변경이 ⑩에 있다. dev에서 갈라지면 같은 줄을 서로 고쳐 충돌한다.
+- **"실행 중" 판단은 잠금으로**: 적재는 advisory lock 안에서만 돌므로 잠금을 잡은 뒤에도 실행 중인 실행은 죽은 프로세스의 것이다. 시간 기준(오래된 실행)으로 판단하면 긴 적재를 잘못 끊을 수 있다.
+- **UNKNOWN을 FAILED로 바꿔도 되는 이유**: chunk의 거래·잔량과 Step의 읽은 위치(ExecutionContext)는 같은 DataSource의 한 트랜잭션으로 함께 커밋·롤백된다. 원장 INSERT는 (사업장, 거래 ID) 멱등이라 다시 읽어도 두 번 반영되지 않는다. Spring Batch 기본값(재시작 거부)은 이런 보장이 없는 Job을 위한 것이다.
+- **자동 재시작 3회 제한**: 원인이 남아 있는 파일(예: 깨진 데이터)을 1분마다 다시 돌리지 않게. 그 뒤는 운영자가 원인을 고치고 재시작한다.
+- **재처리는 `TxnWriter`를 그대로 쓴다**: 거래 멱등·충돌·음수 잔량·이동 규칙을 두 곳에서 유지하지 않기 위해서다. Writer가 다시 격리한 행은 새 오류 행을 쓰지 않도록 오류 DAO를 감싸 모은 뒤 원래 오류 행의 사유만 바꾼다.
+- **장애 주입은 DB 트리거**: 예외(`RAISE EXCEPTION`)와 연결 끊기(`pg_terminate_backend`)를 원하는 행·chunk에 정확히 넣을 수 있고 운영 코드에 테스트 분기가 없다(시나리오 §1.2). 강제 종료는 실패한 실행·Step·파일을 실행 중으로 되돌려 흉내 냈다.
+- RC-09 재전송은 새 파일명으로 한다. 같은 이름·다른 해시는 계약상 `FILE_CONFLICT`(§8.2)라 시나리오 문구를 계약에 맞췄다.
+
+### 찾은 문제
+- 실패한 파일이 다음 스캔에서 DUPLICATE_FILE로 rejected/로 옮겨져 재시작할 수 없었다(RC-01·02 테스트로 재현, 위 스캔 수정)
+- chunk 도중 DB 연결이 끊기면 Batch가 UNKNOWN으로 남기고 재시작을 거부했다(RC-05 테스트로 재현, `releaseUnknown`)
+
+### 검증
+- `./gradlew test` 332개 통과(이 브랜치 = ⑩ + ⑪). `IngestRecoveryTest` 11개: RC-01(재시작 loadStep이 남은 5행만 읽음), RC-02, RC-03(재시작 Step = finalizeStep만), RC-04, RC-05, RC-06 2개, RC-07, RC-09, 자동 재시작 한도, 실패 파일과 다음 파일 순서
+- 복구 장치를 하나씩 빼면 해당 시나리오가 실패하는 것을 확인했다: 끊긴 실행 정리 → RC-01, UNKNOWN 정리 → RC-05, 스캔 수정 → RC-01·02·05·순서 테스트
+
+### 미해결
+- 재처리 API·버튼(F07-03)과 "자동 재시작 한도에 걸린 파일"의 수동 재시작은 운영 화면(윤수)과 맞춘다
+- 재처리 뒤 `ingest_file`의 행 수(ok/error)는 처음 적재 값 그대로다. 오류 행 상태로 결과를 본다
+- 실제 프로세스 강제 종료(`taskkill`)·DB 컨테이너 중지는 12-23 전원 검증 세션에서 시연으로 확인한다
+
+### 다음
+- 전원 안정성 검증 세션, AI 평가(§12.4)
