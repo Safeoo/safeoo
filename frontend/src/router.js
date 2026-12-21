@@ -9,6 +9,7 @@ import InventoryActivityView from './views/InventoryActivityView.vue'
 import NoticeListView from './views/NoticeListView.vue'
 import NoticeDetailView from './views/NoticeDetailView.vue'
 import OpsView from './views/OpsView.vue'
+import ReportsView from './views/ReportsView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 import ForbiddenView from './views/ForbiddenView.vue'
 import NotFoundView from './views/NotFoundView.vue'
@@ -20,6 +21,7 @@ const screens = {
   '/inventory': InventoryView,
   '/inventory/movements': InventoryActivityView,
   '/notices': NoticeListView,
+  '/reports': ReportsView,
   '/ops': OpsView,
 }
 
