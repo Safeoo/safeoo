@@ -47,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>거부: {@code REJECTED}로 등록하고 사유를 message에 남긴 뒤 {@code rejected/}로 옮긴다</li>
  *   <li>DUPLICATE_FILE·FILE_CONFLICT: 같은 이름이 이미 있어 등록할 수 없다. 로그만 남기고 {@code rejected/}로 옮긴다</li>
  * </ul>
+ * 거부할 때마다 WARN 로그 한 줄에 사유(기대값·실제값), 조치({@link RejectionAction}), 파일이 옮겨진 폴더를 남긴다.
  */
 public class FileScanTasklet implements Tasklet {
 
@@ -54,6 +55,8 @@ public class FileScanTasklet implements Tasklet {
     private static final String HEADER_LINE = String.join(",", TxnRow.HEADER);
     /** {@code ingest_file.file_name} VARCHAR(100) */
     private static final int FILE_NAME_LIMIT = 100;
+    /** 헤더가 다를 때 메시지에 넣는 첫 줄 길이 */
+    private static final int HEADER_PREVIEW = 160;
 
     /** {@code .done} 내용 (§8.2) */
     record DoneMarker(String file, Integer rows, String sha256) {
@@ -107,13 +110,19 @@ public class FileScanTasklet implements Tasklet {
         }
 
         if (name.length() > FILE_NAME_LIMIT) {
-            return Optional.of(skipWithoutRegistering(csv, FileErrorCode.FILE_NAME_INVALID, "파일명이 100자를 넘음"));
+            return Optional.of(skipWithoutRegistering(csv, FileErrorCode.FILE_NAME_INVALID, "파일명이 100자를 넘음",
+                    RejectionAction.fileName()));
         }
         Optional<IngestFile> existing = fileDao.findByFileName(name);
         if (existing.isPresent()) {
-            FileErrorCode code = stats.sha256().equals(existing.get().sha256())
-                    ? FileErrorCode.DUPLICATE_FILE : FileErrorCode.FILE_CONFLICT;
-            return Optional.of(skipWithoutRegistering(csv, code, "기존 file_id=" + existing.get().fileId()));
+            IngestFile previous = existing.get();
+            String detail = "기존 file_id=" + previous.fileId() + ", 상태=" + previous.status();
+            return Optional.of(stats.sha256().equals(previous.sha256())
+                    ? skipWithoutRegistering(csv, FileErrorCode.DUPLICATE_FILE, detail,
+                            RejectionAction.duplicate(previous.status()))
+                    : skipWithoutRegistering(csv, FileErrorCode.FILE_CONFLICT,
+                            detail + ", 기존 sha256=" + shortHash(previous.sha256()) + ", 이번 " + shortHash(stats.sha256()),
+                            RejectionAction.conflict()));
         }
 
         Optional<IngestFileName> parsed = IngestFileName.parse(name);
@@ -122,27 +131,34 @@ public class FileScanTasklet implements Tasklet {
         Integer siteId = site == null ? null : site.siteId();
         if (parsed.isEmpty() || !parsed.get().siteCode().equals(folderSite)) {
             return reject(csv, siteId, seq, stats, null, FileErrorCode.FILE_NAME_INVALID,
-                    "파일명 형식 또는 폴더 사업장(" + folderSite + ") 불일치");
+                    "파일명 형식 또는 폴더 사업장(" + folderSite + ") 불일치", RejectionAction.fileName());
         }
         if (site == null) {
-            return reject(csv, null, seq, stats, null, FileErrorCode.FILE_NAME_INVALID, "미등록 사업장: " + folderSite);
+            return reject(csv, null, seq, stats, null, FileErrorCode.FILE_NAME_INVALID,
+                    "미등록 사업장: " + folderSite + " (등록된 사업장 " + sites.size() + "곳)",
+                    RejectionAction.unknownSite(sites.size()));
         }
         if (!stats.header().equals(HEADER_LINE)) {
-            return reject(csv, siteId, seq, stats, null, FileErrorCode.HEADER_INVALID, "헤더가 컬럼 순서와 다름");
+            return reject(csv, siteId, seq, stats, null, FileErrorCode.HEADER_INVALID,
+                    "헤더가 컬럼 순서와 다름. 실제 첫 줄: " + abbreviate(stats.header()),
+                    RejectionAction.header(stats.header()));
         }
         DoneMarker marker;
         try {
             marker = jsonMapper.readValue(Files.readAllBytes(done), DoneMarker.class);
         } catch (IOException | JacksonException e) {
-            return reject(csv, siteId, seq, stats, null, FileErrorCode.HASH_MISMATCH, ".done을 읽을 수 없음");
+            return reject(csv, siteId, seq, stats, null, FileErrorCode.HASH_MISMATCH,
+                    ".done을 읽을 수 없음(" + e.getClass().getSimpleName() + ")", RejectionAction.changedAfterWrite());
         }
         if (marker.rows() == null || marker.rows() != stats.dataRows()) {
             return reject(csv, siteId, seq, stats, marker.rows(), FileErrorCode.ROW_COUNT_MISMATCH,
-                    ".done rows=" + marker.rows() + ", 실제 " + stats.dataRows());
+                    ".done rows=" + marker.rows() + ", 실제 " + stats.dataRows(), RejectionAction.changedAfterWrite());
         }
         if (!stats.sha256().equals(marker.sha256())) {
             return reject(csv, siteId, seq, stats, marker.rows(), FileErrorCode.HASH_MISMATCH,
-                    ".done sha256과 실제 해시가 다름");
+                    ".done sha256과 실제 해시가 다름(.done " + shortHash(marker.sha256()) + ", 실제 "
+                            + shortHash(stats.sha256()) + ")",
+                    RejectionAction.changedAfterWrite());
         }
 
         fileDao.insert(new NewIngestFile(siteId, name, seq, stats.sha256(), marker.rows(),
@@ -150,20 +166,38 @@ public class FileScanTasklet implements Tasklet {
         return Optional.of(IngestFileStatus.RECEIVED.name());
     }
 
+    /** REJECTED로 등록한다. 사유는 운영 화면(파일 상태)의 message에도 남는다 */
     private Optional<String> reject(Path csv, Integer siteId, Integer seq, IncomingFileStats stats, Integer expectedRows,
-                                    FileErrorCode code, String detail) {
+                                    FileErrorCode code, String detail, String action) {
         String name = csv.getFileName().toString();
         fileDao.insert(new NewIngestFile(siteId, name, seq, stats.sha256(), expectedRows,
                 IngestFileStatus.REJECTED.name(), code.name() + ": " + detail));
         mover.moveAfterCommit(csv, properties.rejectedDir());
-        log.warn("파일 거부 {} {}: {}", code, name, detail);
+        logRejection("파일 거부", code, csv, detail, action);
         return Optional.of(code.name());
     }
 
-    private String skipWithoutRegistering(Path csv, FileErrorCode code, String detail) {
+    /** 같은 이름이 이미 있어 등록할 수 없다. 운영 화면에는 남지 않으므로 이 로그가 유일한 기록이다 */
+    private String skipWithoutRegistering(Path csv, FileErrorCode code, String detail, String action) {
         mover.moveAfterCommit(csv, properties.rejectedDir());
-        log.warn("파일 미등록 {} {}: {}", code, csv.getFileName(), detail);
+        logRejection("파일 미등록", code, csv, detail, action);
         return code.name();
+    }
+
+    /** 원인을 찾는 데 필요한 것을 한 줄에 둔다: 어떤 파일이, 왜, 어떻게 하면 되는지, 파일은 어디로 갔는지 */
+    private void logRejection(String kind, FileErrorCode code, Path csv, String detail, String action) {
+        log.warn("{} {} {} | 사유: {} | 조치: {} | 파일 위치: {}", kind, code, csv.getFileName(), detail, action,
+                properties.rejectedDir().toAbsolutePath().normalize());
+    }
+
+    /** 해시 앞 12자. 두 값이 다른지 눈으로 비교하기에 충분하다 */
+    private static String shortHash(String sha256) {
+        return sha256 == null ? "없음" : sha256.substring(0, Math.min(12, sha256.length()));
+    }
+
+    /** 첫 줄을 메시지에 넣을 길이로 줄인다(ingest_file.message VARCHAR(500)) */
+    private static String abbreviate(String line) {
+        return line.length() <= HEADER_PREVIEW ? line : line.substring(0, HEADER_PREVIEW) + "…";
     }
 
     private static List<Path> list(Path dir, Predicate<Path> filter) throws IOException {

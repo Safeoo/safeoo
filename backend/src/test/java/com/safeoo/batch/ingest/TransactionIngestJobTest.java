@@ -24,9 +24,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -43,6 +46,7 @@ import com.safeoo.support.IngestTestDb;
  * 기대 잔량은 명세 계약과 docs/samples/README.md에서 손으로 계산한 값이다.
  */
 @SpringBootTest(properties = "safeoo.ingest.chunk-size=3")
+@ExtendWith(OutputCaptureExtension.class)
 class TransactionIngestJobTest {
 
     private static final Path SAMPLES = Path.of("../docs/samples");
@@ -187,7 +191,7 @@ class TransactionIngestJobTest {
 
         @Test
         @DisplayName("같은 파일을 다시 받으면 DUPLICATE_FILE로 등록하지 않고 재고도 그대로다 (F02-01)")
-        void runOnce_sameFileTwice_appliedOnce() throws Exception {
+        void runOnce_sameFileTwice_appliedOnce(CapturedOutput output) throws Exception {
             // given
             givenSample("inbox", "F01", F01);
             ingestService.runOnce();
@@ -200,6 +204,8 @@ class TransactionIngestJobTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM ingest_file", Integer.class)).isEqualTo(1);
             assertThat(balances()).isEqualTo(before);
             assertThat(DATA_DIR.resolve("rejected/" + F01 + ".csv")).exists();
+            // 운영 화면에 남지 않는 거부라 로그에 기존 기록과 조치가 있어야 원인을 찾을 수 있다
+            assertThat(rejectionLog(output, F01)).contains("DUPLICATE_FILE", "상태=COMPLETED", "docker compose down -v");
             invariants.assertAll();
         }
 
@@ -282,6 +288,42 @@ class TransactionIngestJobTest {
             try (Stream<Path> rejected = Files.list(DATA_DIR.resolve("rejected"))) {
                 assertThat(rejected).hasSize(8);   // CSV와 .done 4쌍
             }
+        }
+
+        @Test
+        @DisplayName("거부 로그에 기대값과 실제값, 조치, 옮긴 폴더를 남긴다")
+        void runOnce_contractViolations_logsCauseAndAction(CapturedOutput output) throws Exception {
+            // given
+            byte[] sample = Files.readAllBytes(SAMPLES.resolve("inbox/F01/" + F01 + ".csv"));
+            givenFileWithDone("F01", "F01_20261214090000_000003", sample, 7, sha256(sample));
+            givenFileWithDone("F01", "F01_20261214090000_000004", sample, 8, "0".repeat(64));
+            byte[] bom = ("﻿" + new String(sample, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+            givenFile("F01", "F01_20261214090000_000005", bom);
+            // when
+            ingestService.runOnce();
+            // then: 샘플은 데이터 8행, .done에는 7행·0으로 채운 해시를 적었다
+            assertThat(rejectionLog(output, "F01_20261214090000_000003"))
+                    .contains("ROW_COUNT_MISMATCH", ".done rows=7, 실제 8", "시뮬레이터로 다시 생성");
+            assertThat(rejectionLog(output, "F01_20261214090000_000004"))
+                    .contains("HASH_MISMATCH", ".done 000000000000", "실제 " + sha256(sample).substring(0, 12));
+            assertThat(rejectionLog(output, "F01_20261214090000_000005")).contains("HEADER_INVALID", "BOM");
+            assertThat(rejectionLog(output, "F01_20261214090000_000003"))
+                    .contains("파일 위치: " + DATA_DIR.resolve("rejected").toAbsolutePath().normalize());
+        }
+
+        @Test
+        @DisplayName("사업장 마스터 없이 파일을 넣으면 거부하고 마스터부터 등록하라고 로그에 남긴다")
+        void runOnce_noSiteMaster_logsMasterSeedAction(CapturedOutput output) throws Exception {
+            // given: 마스터 등록 단계를 빠뜨린 경우
+            jdbc.execute("DELETE FROM site");
+            givenSample("inbox", "F01", F01);
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(jdbc.queryForObject("SELECT message FROM ingest_file", String.class))
+                    .startsWith("FILE_NAME_INVALID: 미등록 사업장: F01 (등록된 사업장 0곳)");
+            assertThat(rejectionLog(output, F01)).contains("site 테이블이 비어", "master_seed.sql");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_txn", Integer.class)).isZero();
         }
     }
 
@@ -404,5 +446,13 @@ class TransactionIngestJobTest {
 
     private Map<String, Object> fileRow(String name) {
         return jdbc.queryForMap("SELECT * FROM ingest_file WHERE file_name = ?", name + ".csv");
+    }
+
+    /** 이 파일의 마지막 거부 로그 한 줄. 없으면 빈 문자열 */
+    private static String rejectionLog(CapturedOutput output, String fileName) {
+        return output.getAll().lines()
+                .filter(line -> line.contains(fileName) && (line.contains("파일 거부") || line.contains("파일 미등록")))
+                .reduce((first, last) -> last)
+                .orElse("");
     }
 }
