@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
@@ -34,6 +35,7 @@ import org.springframework.util.FileSystemUtils;
 
 import com.safeoo.service.ingest.IngestService;
 import com.safeoo.service.ingest.IngestService.RunResult;
+import com.safeoo.dao.IngestTxnDao;
 import com.safeoo.support.IngestInvariants;
 import com.safeoo.support.IngestTestDb;
 
@@ -58,6 +60,8 @@ class TransactionIngestJobTest {
 
     @Autowired
     IngestService ingestService;
+    @Autowired
+    IngestTxnDao txnDao;
     @Autowired
     JdbcTemplate jdbc;
     @Autowired
@@ -348,10 +352,11 @@ class TransactionIngestJobTest {
             Map<Integer, String> errors = jdbc.queryForList(
                             "SELECT line_no, error_code FROM ingest_error ORDER BY line_no").stream()
                     .collect(Collectors.toMap(r -> (Integer) r.get("line_no"), r -> (String) r.get("error_code")));
-            // ⑨ 검증기가 맡은 코드 (docs/samples/README.md 오류 샘플 표). 나머지 줄의 기대 코드는 ⑩에서 맞춘다
+            // 기대 오류 코드는 PROJECT_SPEC §8.2·§12.3 기준
             assertThat(errors).containsAllEntriesOf(Map.of(
                     2, "MISSING_FIELD", 3, "INVALID_FORMAT", 4, "UNSUPPORTED_TYPE", 5, "SITE_MISMATCH",
-                    7, "UNKNOWN_CODE", 13, "UNIT_MISMATCH", 11, "INVALID_QTY", 12, "INVALID_QTY"));
+                    7, "UNKNOWN_CODE", 13, "UNIT_MISMATCH", 11, "INVALID_QTY", 12, "INVALID_QTY",
+                    16, "NEGATIVE_STOCK"));
             assertThat(jdbc.queryForObject("SELECT raw_line FROM ingest_error WHERE line_no = 4", String.class))
                     .startsWith("F02-T000000003,STOCK_ADJUST,");
             // 15줄(정상 입고)은 앞 줄들의 오류와 상관없이 적재된다
@@ -363,10 +368,29 @@ class TransactionIngestJobTest {
             assertThat((Integer) file.get("ok_rows") + (Integer) file.get("dup_rows") + (Integer) file.get("error_rows"))
                     .isEqualTo(16);
             assertThat(file.get("error_rows")).isEqualTo(errors.size());
-            // 음수 재고 판정(16줄 NEGATIVE_STOCK)은 ⑩. 원장과 잔량의 일치는 지금도 지켜야 한다
             invariants.assertTxnParentsExist();
             invariants.assertLedgerEqualsBalance();
+            invariants.assertNoNegativeStock();
         }
+    }
+
+    @Test
+    @DisplayName("현재 잔량보다 큰 출고는 격리하고 같은 청크의 후속 정상 거래는 반영한다")
+    void runOnce_negativeStockRow_isQuarantinedWithoutBlockingLaterValidRow() throws Exception {
+        givenRows("F01", F01,
+                "F01-T000000001,MATERIAL_RECEIPT,2026-12-14T08:00:00+09:00,F01,MATERIAL,M0412,M0412-20261120-01,10,KG,SUPPLIER,S017,,2026-11-20,2027-05-19",
+                "F01-T000000002,DISPOSAL,2026-12-14T08:01:00+09:00,F01,MATERIAL,M0412,M0412-20261120-01,11,KG,,,,,",
+                "F01-T000000003,DISPOSAL,2026-12-14T08:02:00+09:00,F01,MATERIAL,M0412,M0412-20261120-01,10,KG,,,,,");
+
+        ingestService.runOnce();
+
+        assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error ORDER BY line_no", String.class))
+                .containsExactly("NEGATIVE_STOCK");
+        assertThat(jdbc.queryForList("SELECT source_txn_id FROM inventory_txn ORDER BY source_txn_id", String.class))
+                .containsExactly("F01-T000000001", "F01-T000000003");
+        assertThat(balance("F01", "M0412-20261120-01")).isEqualByComparingTo("0");
+        invariants.assertNoNegativeStock();
+        invariants.assertLedgerEqualsBalance();
     }
 
     @Test
@@ -397,7 +421,7 @@ class TransactionIngestJobTest {
     void runOnce_transferQuantityMismatch_isRecorded() throws Exception {
         givenSample("inbox", "F01", F01);
         ingestService.runOnce();
-        assertThat(jdbc.queryForMap("SELECT status FROM transfer")).containsEntry("status", "IN_TRANSIT");
+        assertThat(jdbc.queryForMap("SELECT status FROM transfer")).containsEntry("status", "OVERDUE");
 
         String received = Files.readString(SAMPLES.resolve("inbox/D01/" + D01 + ".csv"))
                 .replace(",300,EA,SITE,F01,", ",299,EA,SITE,F01,");
@@ -410,6 +434,26 @@ class TransactionIngestJobTest {
         assertThat((BigDecimal) transfer.get("qty_out")).isEqualByComparingTo("300");
         assertThat((BigDecimal) transfer.get("qty_in")).isEqualByComparingTo("299");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ingest_error", Integer.class)).isZero();
+        invariants.assertAll();
+    }
+
+    @Test
+    @DisplayName("원장 거래로 이동을 재구성하고 48시간 경계 초과 때만 OVERDUE로 바꾼다")
+    void reconcileTransfers_backfillsAndMarksOverdueAfter48Hours() throws Exception {
+        givenSample("inbox", "F01", F01);
+        ingestService.runOnce();
+        jdbc.update("DELETE FROM transfer");
+        LocalDateTime outAt = LocalDateTime.of(2026, 12, 20, 10, 0);
+        jdbc.update("UPDATE inventory_txn SET occurred_at = ? WHERE txn_type = 'TRANSFER_OUT'", outAt);
+
+        txnDao.reconcileTransfers(outAt.plusHours(48));
+        assertThat(jdbc.queryForMap("SELECT status, qty_out FROM transfer"))
+                .containsEntry("status", "IN_TRANSIT");
+        assertThat(jdbc.queryForObject("SELECT qty_out FROM transfer", BigDecimal.class))
+                .isEqualByComparingTo("300");
+
+        txnDao.reconcileTransfers(outAt.plusHours(48).plusNanos(1_000));
+        assertThat(jdbc.queryForObject("SELECT status FROM transfer", String.class)).isEqualTo("OVERDUE");
         invariants.assertAll();
     }
 

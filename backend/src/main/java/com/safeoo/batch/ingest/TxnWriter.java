@@ -1,5 +1,6 @@
 package com.safeoo.batch.ingest;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -20,10 +21,12 @@ import com.safeoo.dao.IngestErrorDao;
 import com.safeoo.dao.IngestErrorDao.NewIngestError;
 import com.safeoo.dao.IngestTxnDao;
 import com.safeoo.dao.IngestTxnDao.BalanceDelta;
+import com.safeoo.dao.IngestTxnDao.BalanceKey;
 import com.safeoo.dao.IngestTxnDao.InsertedTxn;
 import com.safeoo.dao.IngestTxnDao.LotId;
 import com.safeoo.dao.IngestTxnDao.LotKey;
 import com.safeoo.dao.IngestTxnDao.NewLot;
+import com.safeoo.dao.IngestTxnDao.StoredBalance;
 import com.safeoo.dao.IngestTxnDao.TxnInsert;
 import com.safeoo.dao.IngestTxnDao.TxnKey;
 import com.safeoo.domain.ingest.RowErrorCode;
@@ -37,7 +40,7 @@ import com.safeoo.domain.ingest.TxnType;
  *   <li>원장: {@code INSERT … ON CONFLICT DO NOTHING RETURNING}. 돌려받은 행만 새 거래다</li>
  *   <li>잔량: 새 거래만 (site, lot)별로 합산해 UPSERT. 원장과 같은 트랜잭션이라 둘 중 하나만 반영되는 일이 없다</li>
  * </ol>
- * 잔량 누적에 따른 NEGATIVE_STOCK 판정은 ⑩의 후속 단계에서 추가한다.
+ * 기존 잔량과 청크 내 선행 거래를 반영해 음수 잔량 행은 원장 반영 전에 격리한다.
  */
 public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
 
@@ -103,6 +106,8 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
             candidates.put(txn, txn.toInsert(lotId, fileId));
         }
 
+        rejectNegativeStock(candidates);
+
         // 이동 번호 순서로 갱신해 서로 다른 사업장이 같은 이동 건들을 동시에 처리해도 잠금 순서를 맞춘다.
         var transferRows = candidates.keySet().stream()
                 .filter(row -> row.type() == TxnType.TRANSFER_OUT || row.type() == TxnType.TRANSFER_IN)
@@ -126,6 +131,34 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
             throw new IllegalStateException("거래 판정 후 원장 키 충돌: 청크를 다시 실행해야 함");
         }
         count(inserted.size(), duplicates);
+    }
+
+    private void rejectNegativeStock(Map<ValidTxn, TxnInsert> candidates) {
+        if (candidates.isEmpty()) {
+            return;
+        }
+        List<BalanceKey> keys = candidates.values().stream()
+                .map(txn -> new BalanceKey(txn.siteId(), txn.lotId())).distinct().toList();
+        Map<BalanceKey, BigDecimal> projected = new HashMap<>();
+        for (StoredBalance balance : txnDao.findBalances(keys)) {
+            projected.put(new BalanceKey(balance.siteId(), balance.lotId()), balance.qty());
+        }
+
+        var iterator = candidates.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            ValidTxn row = entry.getKey();
+            TxnInsert txn = entry.getValue();
+            BalanceKey key = new BalanceKey(txn.siteId(), txn.lotId());
+            BigDecimal next = projected.getOrDefault(key, BigDecimal.ZERO).add(txn.qtyDelta());
+            if (next.signum() < 0) {
+                errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
+                        RowErrorCode.NEGATIVE_STOCK.name(), "반영 후 잔량이 음수임: " + next.toPlainString()));
+                iterator.remove();
+            } else {
+                projected.put(key, next);
+            }
+        }
     }
 
     private static TxnKey txnKey(ValidTxn row) {

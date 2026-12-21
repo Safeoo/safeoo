@@ -27,6 +27,14 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="storedBalance" type="com.safeoo.dao.IngestTxnDao$StoredBalance">
+        <constructor>
+            <arg column="site_id" javaType="_int"/>
+            <arg column="lot_id" javaType="_long"/>
+            <arg column="qty" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
     <select id="lockSites" resultType="_int" useCache="false" flushCache="true">
         SELECT site_id FROM site
         WHERE site_id IN
@@ -63,6 +71,61 @@
             (#{k.itemId}, #{k.lotNo})
         </foreach>
     </select>
+
+    <select id="findBalances" resultMap="storedBalance" useCache="false" flushCache="true">
+        SELECT site_id, lot_id, qty
+        FROM inventory_balance
+        WHERE (site_id, lot_id) IN
+        <foreach collection="keys" item="k" open="(" separator="," close=")">
+            (#{k.siteId}, #{k.lotId})
+        </foreach>
+        ORDER BY site_id, lot_id
+        FOR UPDATE
+    </select>
+
+    <insert id="reconcileTransfers" flushCache="true">
+        WITH legs AS (
+            SELECT t.ref_no AS shipment_no, t.lot_id, t.txn_type, t.site_id,
+                   peer.site_id AS peer_site_id, t.qty_delta, t.occurred_at
+            FROM inventory_txn t
+            LEFT JOIN site peer ON peer.site_code = t.counterparty_code
+            WHERE t.txn_type IN ('TRANSFER_OUT', 'TRANSFER_IN') AND t.ref_no IS NOT NULL
+        ), expected AS (
+            SELECT shipment_no, MIN(lot_id) AS lot_id,
+                   MIN(CASE WHEN txn_type = 'TRANSFER_OUT' THEN site_id ELSE peer_site_id END) AS from_site_id,
+                   MIN(CASE WHEN txn_type = 'TRANSFER_OUT' THEN peer_site_id ELSE site_id END) AS to_site_id,
+                   COUNT(*) FILTER (WHERE txn_type = 'TRANSFER_OUT') AS outs,
+                   COUNT(*) FILTER (WHERE txn_type = 'TRANSFER_IN') AS ins,
+                   COUNT(DISTINCT lot_id) AS lot_count,
+                   COUNT(DISTINCT CASE WHEN txn_type = 'TRANSFER_OUT' THEN site_id ELSE peer_site_id END) AS from_count,
+                   COUNT(DISTINCT CASE WHEN txn_type = 'TRANSFER_OUT' THEN peer_site_id ELSE site_id END) AS to_count,
+                   COUNT(*) FILTER (WHERE peer_site_id IS NULL) AS missing_peer,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_OUT' THEN -qty_delta END) AS qty_out,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_IN' THEN qty_delta END) AS qty_in,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_OUT' THEN occurred_at END) AS out_at,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_IN' THEN occurred_at END) AS in_at
+            FROM legs
+            GROUP BY shipment_no
+        )
+        INSERT INTO transfer (shipment_no, from_site_id, to_site_id, lot_id, qty_out, qty_in, out_at, in_at, status)
+        SELECT shipment_no, from_site_id, to_site_id, lot_id, qty_out, qty_in, out_at, in_at,
+               CASE WHEN outs = 0 THEN 'IN_BEFORE_OUT'
+                    WHEN ins = 0 AND #{reconciledAt} > out_at + INTERVAL '48 hours' THEN 'OVERDUE'
+                    WHEN ins = 0 THEN 'IN_TRANSIT'
+                    WHEN qty_out = qty_in THEN 'RECEIVED'
+                    ELSE 'MISMATCH' END
+        FROM expected
+        WHERE outs &lt;= 1 AND ins &lt;= 1 AND lot_count = 1 AND from_count = 1 AND to_count = 1 AND missing_peer = 0
+        ON CONFLICT (shipment_no) DO UPDATE
+        SET from_site_id = EXCLUDED.from_site_id,
+            to_site_id = EXCLUDED.to_site_id,
+            lot_id = EXCLUDED.lot_id,
+            qty_out = EXCLUDED.qty_out,
+            qty_in = EXCLUDED.qty_in,
+            out_at = EXCLUDED.out_at,
+            in_at = EXCLUDED.in_at,
+            status = EXCLUDED.status
+    </insert>
 
     <!-- INSERT … RETURNING은 결과 행이 있어 select로 실행한다. 캐시를 쓰면 안 된다 -->
     <select id="insertTxns" resultMap="insertedTxn" flushCache="true" useCache="false">

@@ -41,6 +41,12 @@ public interface IngestTxnDao {
     record BalanceDelta(int siteId, long lotId, BigDecimal qtyDelta, long lastTxnId) {
     }
 
+    record BalanceKey(int siteId, long lotId) {
+    }
+
+    record StoredBalance(int siteId, long lotId, BigDecimal qty) {
+    }
+
     /** 같은 사업장의 Writer 청크가 기존 거래 조회부터 삽입까지 직렬로 진행되게 한다. */
     List<Integer> lockSites(@Param("siteIds") List<Integer> siteIds);
 
@@ -50,6 +56,12 @@ public interface IngestTxnDao {
     void insertLots(@Param("lots") List<NewLot> lots);
 
     List<LotId> findLotIds(@Param("keys") List<LotKey> keys);
+
+    /** 사업장 잠금 이후 현재 잔량을 읽어 청크 내 순차 거래의 음수 여부를 판정한다. */
+    List<StoredBalance> findBalances(@Param("keys") List<BalanceKey> keys);
+
+    /** 원장 거래에서 이동을 재구성하고 48시간 초과 건을 OVERDUE로 다시 계산한다. */
+    int reconcileTransfers(@Param("reconciledAt") LocalDateTime reconciledAt);
 
     /** {@code ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING}: 새로 들어간 행만 돌려준다 */
     List<InsertedTxn> insertTxns(@Param("txns") List<TxnInsert> txns);
