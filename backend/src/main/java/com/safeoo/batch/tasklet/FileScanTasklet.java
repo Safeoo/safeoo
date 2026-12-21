@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -46,6 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>통과: {@code RECEIVED}로 등록, 파일은 inbox에 둔다(transactionIngestJob이 읽는다)</li>
  *   <li>거부: {@code REJECTED}로 등록하고 사유를 message에 남긴 뒤 {@code rejected/}로 옮긴다</li>
  *   <li>DUPLICATE_FILE·FILE_CONFLICT: 같은 이름이 이미 있어 등록할 수 없다. 로그만 남기고 {@code rejected/}로 옮긴다</li>
+ *   <li>이미 등록했고 아직 적재가 끝나지 않은 파일(RECEIVED·PROCESSING·FAILED)과 내용이 같으면 그대로 둔다. 실패한 파일은
+ *       inbox에 남아 있다가 같은 fileId로 재시작된다(⑪). 이 파일을 중복으로 보고 옮기면 재시작이 읽을 파일이 없어진다</li>
  * </ul>
  */
 public class FileScanTasklet implements Tasklet {
@@ -54,6 +57,9 @@ public class FileScanTasklet implements Tasklet {
     private static final String HEADER_LINE = String.join(",", TxnRow.HEADER);
     /** {@code ingest_file.file_name} VARCHAR(100) */
     private static final int FILE_NAME_LIMIT = 100;
+    /** 등록은 됐고 적재가 아직 끝나지 않은 상태. 이 파일은 inbox에 있어야 적재·재시작할 수 있다 */
+    private static final Set<String> AWAITING_LOAD = Set.of(IngestFileStatus.RECEIVED.name(),
+            IngestFileStatus.PROCESSING.name(), IngestFileStatus.FAILED.name());
 
     /** {@code .done} 내용 (§8.2) */
     record DoneMarker(String file, Integer rows, String sha256) {
@@ -110,6 +116,10 @@ public class FileScanTasklet implements Tasklet {
             return Optional.of(skipWithoutRegistering(csv, FileErrorCode.FILE_NAME_INVALID, "파일명이 100자를 넘음"));
         }
         Optional<IngestFile> existing = fileDao.findByFileName(name);
+        if (existing.isPresent() && AWAITING_LOAD.contains(existing.get().status())
+                && stats.sha256().equals(existing.get().sha256())) {
+            return Optional.empty();   // 적재·재시작을 기다리는 파일 자신이다
+        }
         if (existing.isPresent()) {
             FileErrorCode code = stats.sha256().equals(existing.get().sha256())
                     ? FileErrorCode.DUPLICATE_FILE : FileErrorCode.FILE_CONFLICT;
