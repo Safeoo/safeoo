@@ -4,9 +4,9 @@
 #
 # 사용: infra/scripts/run-loadtest.sh <scenario> [cloudfront|alb] [k6 -e 인자...]
 #   infra/scripts/run-loadtest.sh smoke
-#   infra/scripts/run-loadtest.sh load cloudfront MAX_RATE=60 RAMP=3m HOLD=0s    # 탐색
-#   infra/scripts/run-loadtest.sh load cloudfront MAX_RATE=60                    # 기본 측정
-#   infra/scripts/run-loadtest.sh load alb MAX_RATE=60                           # 보조 측정(LOADTEST_PLAN §5.1)
+#   infra/scripts/run-loadtest.sh load cloudfront MAX_VUS=150 RAMP=3m HOLD=0s   # 탐색
+#   infra/scripts/run-loadtest.sh load cloudfront MAX_VUS=150                   # 기본 측정
+#   infra/scripts/run-loadtest.sh load alb MAX_VUS=150                          # 보조 측정(LOADTEST_PLAN §5.1)
 # 결과: data/loadtest/aws/<시각>-<scenario>-<target>/ (Git 제외)
 source "$(dirname "$0")/common.sh"
 
@@ -59,6 +59,5 @@ mkdir -p "$OUT"
 aws s3 sync --only-show-errors "s3://$ARTIFACTS/results/$RUN_ID" "$OUT"
 log "결과: $OUT"
 if [ "$SCENARIO" = "load" ]; then
-  MAX_RATE="$(printf '%s\n' "$@" | sed -n 's/^MAX_RATE=//p' | tail -1)"
-  log "구간 분석: python loadtest/tools/timeline.py \"$OUT/raw.csv.gz\" --max-rate ${MAX_RATE:-100}"
+  log "구간 분석: python loadtest/tools/timeline.py \"$OUT/raw.csv.gz\""
 fi
