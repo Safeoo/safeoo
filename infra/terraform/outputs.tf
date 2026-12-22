@@ -1,0 +1,44 @@
+output "cloudfront_url" {
+  description = "사용자·k6 진입 주소"
+  value       = "https://${aws_cloudfront_distribution.main.domain_name}"
+}
+
+output "cloudfront_distribution_id" {
+  description = "프론트 배포 후 무효화(invalidation)에 쓴다"
+  value       = aws_cloudfront_distribution.main.id
+}
+
+output "alb_url" {
+  description = "보조 측정(k6 → ALB 직접). VPC 안에서만 닿는다"
+  value       = "http://${aws_lb.app.dns_name}"
+}
+
+output "app_instance_ids" {
+  description = "SSM 접속·배포 대상"
+  value       = aws_instance.app[*].id
+}
+
+output "loadgen_instance_id" {
+  value = one(aws_instance.loadgen[*].id)
+}
+
+output "rds_endpoint" {
+  value = aws_db_instance.main.address
+}
+
+output "rds_master_secret_arn" {
+  description = "마스터 비밀번호(Secrets Manager). 앱 계정을 만들 때만 쓴다"
+  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+}
+
+output "frontend_bucket" {
+  value = aws_s3_bucket.frontend.bucket
+}
+
+output "artifacts_bucket" {
+  value = aws_s3_bucket.artifacts.bucket
+}
+
+output "dashboard_url" {
+  value = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${aws_cloudwatch_dashboard.main.dashboard_name}"
+}

@@ -1,0 +1,14 @@
+# terraform.tfvars로 복사해서 쓴다(*.tfvars는 Git 제외).
+budget_email = "you@example.com"
+
+# 배포·적재 작업 중에는 부하 발생기를 끄면 비용이 준다
+# loadgen_enabled = false
+
+# 100만 건을 적재한 뒤 남긴 스냅샷에서 복원
+# db_snapshot_identifier = "safeoo-load-1m"
+
+# 수평 확장 실험
+# app_instance_count = 2
+
+# 배치 실행 중 측정(LOADTEST_PLAN §7 ②)
+# ingest_cron = "0 * * * * *"
