@@ -507,3 +507,26 @@
 ### 미해결
 - ⑪(`feat/chansol-ingest-recovery`)이 merge되면 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED)은 DUPLICATE_FILE로 옮기지 않는다. 그때 `RejectionAction.duplicate`의 해당 분기는 쓰이지 않게 되니 함께 정리한다
 - 테스트가 로컬 Docker DB의 업무 테이블을 비운다(`IngestTestDb`). 시연 데이터가 있을 때는 `DB_NAME=safeoo_test`로 돌린다. AGENTS.md §7에 적을지는 팀과 정한다
+
+## 2026-12-22 · ⑮ k6 부하 테스트 스크립트와 로컬 사전 테스트
+
+### 구현
+- `loadtest/`: k6 스크립트. `smoke.js`(동작 확인), `load.js`(요청률 0 → `MAX_RATE`, 10분 증가 + 2분 유지), `batch-concurrent.js`(배치 실행 중 일정 부하), `tools/timeline.py`(CSV를 30초 구간 표로 바꾸고 저하 지점 표시)
+- `docs/evidence/perf/01-local-baseline.md`: 로컬 사전 테스트 결과
+
+### 결정과 이유
+- VU마다 한 번 로그인(CSRF 쿠키 → JSON 로그인)하고 `noCookiesReset: true`로 세션을 유지한다. 반복 1회 = 조회 1건. 로그인 요청은 `kind=auth`로 태그해 TPS에서 뺀다
+- 비밀번호는 `LOADTEST_PASSWORD` 환경 변수로만 받는다. 실행할 때 `.env`의 `DEMO_USER_PASSWORD`를 넘긴다
+- 로컬 측정 데이터는 별도 DB `safeoo_load`와 폴더 `data/load/`에 둔다(백엔드 테스트가 로컬 DB를 비우므로, 기존 시연 데이터와 섞이지 않게)
+- 비율: LOT 추적·회수·공고 API가 아직 없어 재고 80%, 대시보드·최신성 20%
+
+### 검증
+- smoke: 조회 15건 200, 로그인은 처음 한 번만. `noCookiesReset`을 끄면 401이 나는 것을 확인
+- 100만 건 적재 9분 20초(약 1,790행/초), 불일치·음수 재고 0
+- 로컬 기준값(i7-11700, 앱·DB·k6 한 PC): 약 22 req/s까지 평균 130~190ms, 25 req/s에서 p95 1초 초과, 처리량 한계 약 31 TPS. 병목은 DB CPU(16스레드 중 12~13개), 앱 CPU 2% 미만
+- 무거운 쿼리: `countSummary` 250ms, `findLots` 121ms, `findDataAsOf` 83ms(요청마다 잔량 전체 조인)
+
+### 미해결
+- 로컬에서도 30 TPS 구간 평균이 500~700ms라 평균 200ms 목표를 넘는다. 개선 후보는 `InventoryMapper` 쿼리(재고 화면 담당 영역이라 협의 필요). AWS 기준값을 먼저 잰다
+- 로컬 Docker `/dev/shm` 64MB 부족으로 병렬 쿼리 500 오류 4건. `docker-compose.yml`에 `shm_size` 추가를 별도 제안
+- AWS RDS는 2 vCPU라 저하 지점이 로컬보다 낮을 수 있다. 본 측정 전에 3분 탐색 측정으로 `MAX_RATE`를 조정한다
