@@ -22,4 +22,23 @@
           AND c.method IN ('RULE_BARCODE', 'RULE_REPORT_NO', 'AI')
           AND NOT EXISTS (SELECT 1 FROM recall_case_lot l WHERE l.source_candidate_id = c.candidate_id)
     </delete>
+
+    <select id="findStatusForUpdate" resultType="string" flushCache="true" useCache="false">
+        SELECT status FROM match_candidate WHERE candidate_id = #{candidateId} FOR UPDATE
+    </select>
+
+    <update id="updateReview">
+        UPDATE match_candidate
+        SET status = #{status}, reviewed_by = #{reviewedBy,jdbcType=INTEGER}, reviewed_at = #{reviewedAt},
+            review_comment = #{comment,jdbcType=VARCHAR}
+        WHERE candidate_id = #{candidateId}
+    </update>
+
+    <!-- INSERT … RETURNING은 결과 행이 있어 select로 실행한다. 충돌이면 행이 없다 -->
+    <select id="insertManual" resultType="long" flushCache="true" useCache="false">
+        INSERT INTO match_candidate (notice_id, item_id, method, evidence, status)
+        VALUES (#{noticeId}, #{itemId}, 'MANUAL', #{evidence}, 'PENDING')
+        ON CONFLICT (notice_id, item_id) DO NOTHING
+        RETURNING candidate_id
+    </select>
 </mapper>
