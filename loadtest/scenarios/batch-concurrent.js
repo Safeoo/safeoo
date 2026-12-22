@@ -1,24 +1,23 @@
-// 배치 실행 중 검증(LOADTEST_PLAN §7 ②): 배치 적재가 도는 동안 일정한 요청률로 조회한다.
+// 배치 실행 중 검증(LOADTEST_PLAN §7 ②): 배치 적재가 도는 동안 일정한 VU로 조회한다.
 // 기준은 p95 ≤ 2초(NFR-PERF-03, 배치 실행 중). 적재 Job을 시작한 직후에 실행한다.
-//   RATE      요청률(req/s). 기본 30 (목표 처리량)
+//   VUS       동시 사용자. 기본 36 (think time 1초, 응답 약 0.2초일 때 약 30 TPS = 목표 처리량)
 //   DURATION  측정 시간. 기본 10m (적재가 끝나기 전까지만 의미가 있다)
+//   THINK     think time(초). 기본 1
+import { sleep } from 'k6';
 import { ensureLogin } from '../lib/session.js';
-import { oneQuery } from '../lib/mix.js';
-import { requirePassword, ABORT_THRESHOLDS } from '../lib/config.js';
+import { oneQuery, loadPools } from '../lib/mix.js';
+import { requirePassword, THINK, ABORT_THRESHOLDS } from '../lib/config.js';
 import { makeSummary } from '../lib/summary.js';
 
-const RATE = Number(__ENV.RATE || 30);
+const VUS = Number(__ENV.VUS || 36);
 
 export const options = {
   noCookiesReset: true,
   scenarios: {
     steady: {
-      executor: 'constant-arrival-rate',
-      rate: RATE,
-      timeUnit: '1s',
+      executor: 'constant-vus',
+      vus: VUS,
       duration: __ENV.DURATION || '10m',
-      preAllocatedVUs: Number(__ENV.PRE_VUS || 30),
-      maxVUs: Number(__ENV.MAX_VUS || 300),
     },
   },
   thresholds: {
@@ -28,13 +27,17 @@ export const options = {
   },
 };
 
+// 로그인한 뒤 추적할 LOT을 모아 모든 VU에 넘긴다
 export function setup() {
   requirePassword();
-}
-
-export default function () {
   ensureLogin();
-  oneQuery();
+  return loadPools();
 }
 
-export const handleSummary = makeSummary(`batch-concurrent-${RATE}rps`);
+export default function (pools) {
+  ensureLogin();
+  oneQuery(pools);
+  sleep(THINK);
+}
+
+export const handleSummary = makeSummary(`batch-concurrent-${VUS}vu`);

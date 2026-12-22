@@ -1,11 +1,13 @@
 // 공통 설정. 값은 모두 환경 변수로 바꾼다(docs/infra/LOADTEST_PLAN.md §3).
 //   BASE_URL            대상 주소. 로컬 http://localhost:8080, AWS는 CloudFront 도메인(보조 측정은 ALB 주소)
-//   LOADTEST_USER       로그인 계정. 기본 inventory(재고 담당: 재고·대시보드·최신성 API를 모두 부를 수 있음)
+//   LOADTEST_USER       로그인 계정. 기본 inventory(재고 담당: 재고·LOT 추적·대시보드·최신성 API를 모두 부를 수 있음)
 //   LOADTEST_PASSWORD   로그인 비밀번호. 코드·문서에 적지 않는다(실행할 때 환경 변수로 넘긴다)
+//   THINK               think time(초). 조회 응답을 받은 뒤 다음 조회까지 쉬는 시간. 기본 1
 
 export const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 export const USER = __ENV.LOADTEST_USER || 'inventory';
 export const PASSWORD = __ENV.LOADTEST_PASSWORD || '';
+export const THINK = Number(__ENV.THINK || 1);
 
 // 조회 요청만 TPS·지연 집계에 넣는다. 로그인 요청은 kind=auth로 따로 태그한다.
 export const QUERY = { kind: 'query' };

@@ -1,6 +1,6 @@
 # 부하 테스트 (k6)
 
-계획과 판단 기준은 `docs/infra/LOADTEST_PLAN.md`, 인프라는 `docs/infra/ARCHITECTURE.md`를 따른다. 결과 요약은 `docs/evidence/perf/`에 남긴다.
+계획과 판단 기준은 `docs/infra/LOADTEST_PLAN.md`, 인프라는 `docs/infra/ARCHITECTURE.md`를 따른다. 결과 요약은 `docs/evidence/perf/`에 남긴다. 로컬에서는 스크립트 동작만 확인하고, 성능 기준값은 AWS에서 잰다.
 
 ## 구성
 
@@ -8,16 +8,17 @@
 |---|---|
 | `lib/config.js` | 대상 주소·계정(환경 변수), 판단 기준·자동 중단 임계값 |
 | `lib/session.js` | VU마다 한 번 로그인(CSRF 쿠키 → JSON 로그인). 세션 쿠키 유지 |
-| `lib/mix.js` | 조회 API 비율. 반복 1회 = 조회 요청 1건 |
-| `lib/summary.js` | 끝나면 핵심 수치(TPS·평균·p95·오류율·dropped)를 출력하고 `data/loadtest/`에 JSON 저장 |
+| `lib/mix.js` | 조회 API 비율, 추적할 LOT 모으기(`loadPools`). 반복 1회 = 조회 요청 1건 |
+| `lib/summary.js` | 끝나면 핵심 수치(TPS·평균·p95·오류율·최대 VU)를 출력하고 `data/loadtest/`에 JSON 저장 |
 | `scenarios/smoke.js` | 동작 확인. VU 1개가 API를 모두 한 번씩 3회 반복 |
-| `scenarios/load.js` | 기본 측정. 요청률 0 → `MAX_RATE` 10분 증가 + 2분 유지 (`ramping-arrival-rate`) |
-| `scenarios/batch-concurrent.js` | 배치 실행 중 검증. 일정 요청률(기본 30 req/s), 기준 p95 ≤ 2초 |
-| `tools/timeline.py` | k6 CSV 결과를 30초 구간 표로 바꾸고 성능 저하 지점을 표시 |
+| `scenarios/load.js` | 기본 측정. VU 0 → `MAX_VUS` 10분 증가 + 2분 유지 (`ramping-vus`), think time 1초 |
+| `scenarios/batch-concurrent.js` | 배치 실행 중 검증. 일정 VU(기본 36 ≈ 30 TPS), think time 1초, 기준 p95 ≤ 2초 |
+| `tools/timeline.py` | k6 CSV 결과를 30초 구간 표(VU·TPS·지연)로 바꾸고 성능 저하 지점(TPS 정체, p95 > 1초, 오류율 > 1%)을 표시 |
 
 - 모든 시나리오는 `noCookiesReset: true`를 쓴다. k6는 기본으로 반복마다 쿠키를 지우므로, 이 옵션이 없으면 세션이 끊겨 조회가 401이 된다(옵션을 끄면 실패하는 것을 확인함).
 - 조회 요청은 `kind=query`, 로그인 요청은 `kind=auth`로 태그한다. TPS·지연·오류율은 `kind=query`만 센다.
-- 현재 비율: 재고 80%(목록 30, 요약 25, 임박 25), 대시보드·최신성 20%. LOT 추적·회수·공고 API가 merge되면 `lib/mix.js`에 추가한다.
+- 현재 비율: 재고 55%(목록 20, 요약 15, 임박 20), LOT 추적 25%(역추적 10, 정추적 8, 납품 조회 7), 대시보드·최신성 20%. 회수·공고(5%)는 품질 담당 권한이고 데이터가 없어 재고에 합쳤다.
+- LOT 추적은 `setup()`에서 실제 LOT을 모아 쓴다(납품된 제품 LOT 최대 1,000개, 그 원료 LOT). setup 요청은 `kind=setup`이라 집계에서 빠진다. 데이터가 비어 있으면 시작하자마자 실패한다.
 
 ## 실행
 
@@ -32,22 +33,22 @@ export LOADTEST_PASSWORD="$(grep '^DEMO_USER_PASSWORD=' .env | cut -d= -f2- | tr
 k6 run loadtest/scenarios/smoke.js
 
 # 2) 기본 측정 (결과 CSV를 남겨 구간 분석)
-k6 run -e MAX_RATE=100 --out csv=data/loadtest/load-100.csv.gz loadtest/scenarios/load.js
-python loadtest/tools/timeline.py data/loadtest/load-100.csv.gz --max-rate 100
+k6 run -e MAX_VUS=150 --out csv=data/loadtest/load-150.csv.gz loadtest/scenarios/load.js
+python loadtest/tools/timeline.py data/loadtest/load-150.csv.gz
 
 # 3) 배치 실행 중 검증 (적재 Job 시작 직후)
-k6 run -e RATE=30 -e DURATION=10m loadtest/scenarios/batch-concurrent.js
+k6 run -e VUS=36 -e DURATION=10m loadtest/scenarios/batch-concurrent.js
 ```
 
 | 환경 변수 | 기본값 | 설명 |
 |---|---|---|
 | `BASE_URL` | `http://localhost:8080` | AWS 기본 측정은 CloudFront 도메인, 보조 측정은 Internal ALB 주소 |
-| `LOADTEST_USER` | `inventory` | 재고 담당 계정(재고·대시보드·최신성 API 권한) |
+| `LOADTEST_USER` | `inventory` | 재고 담당 계정(재고·LOT 추적·대시보드·최신성 API 권한) |
 | `LOADTEST_PASSWORD` | 없음 | 필수 |
-| `MAX_RATE` | 100 | `load.js` 최대 요청률(req/s) |
+| `MAX_VUS` | 150 | `load.js` 최대 VU |
 | `RAMP` / `HOLD` | `10m` / `2m` | `load.js` 증가·유지 시간 |
-| `PRE_VUS` / `MAX_VUS` | 50 / 500 | 미리 만들 VU / 최대 VU. 모자라면 k6 쪽에서 dropped가 생긴다 |
-| `RATE` / `DURATION` | 30 / `10m` | `batch-concurrent.js` |
+| `THINK` | 1 | think time(초). 조회 응답 후 다음 조회까지 쉬는 시간 |
+| `VUS` / `DURATION` | 36 / `10m` | `batch-concurrent.js` |
 
 결과 파일(`data/loadtest/`)은 Git에 올리지 않는다(`/data/` 제외 규칙).
 

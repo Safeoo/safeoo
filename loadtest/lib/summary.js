@@ -17,7 +17,6 @@ export function makeSummary(label) {
       latencyAvgMs: round(v('http_req_duration{kind:query,expected_response:true}', 'avg')),
       latencyP95Ms: round(v('http_req_duration{kind:query,expected_response:true}', 'p(95)')),
       errorRate: v('http_req_failed{kind:query}', 'rate'),
-      droppedIterations: v('dropped_iterations', 'count') || 0,
       vusMax: v('vus_max', 'max'),
     };
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
