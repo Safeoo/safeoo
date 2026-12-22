@@ -41,6 +41,9 @@ public interface IngestTxnDao {
     record BalanceDelta(int siteId, long lotId, BigDecimal qtyDelta, long lastTxnId) {
     }
 
+    record ProductionKey(int siteId, String productionNo) {
+    }
+
     record BalanceKey(int siteId, long lotId) {
     }
 
@@ -77,4 +80,7 @@ public interface IngestTxnDao {
 
     /** 호출 전에 (site_id, lot_id)별로 합산해야 한다. 한 문장이 같은 행을 두 번 바꾸면 PostgreSQL이 오류를 낸다 */
     void upsertBalances(@Param("deltas") List<BalanceDelta> deltas);
+
+    /** 양쪽 생산 거래가 모인 키만 계보를 생성한다. 이전 청크와 파일의 거래도 함께 집계한다. */
+    void refreshGenealogy(@Param("keys") List<ProductionKey> keys);
 }

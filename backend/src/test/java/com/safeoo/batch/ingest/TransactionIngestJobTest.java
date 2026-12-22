@@ -139,6 +139,53 @@ class TransactionIngestJobTest {
                     .containsEntry("mfg_date", java.sql.Date.valueOf("2026-12-14"))
                     .containsEntry("expiry_date", java.sql.Date.valueOf("2027-06-12"));
         }
+
+        @Test
+        @DisplayName("CSV 적재가 생산번호의 원재료 소비와 완제품 생산을 LOT 계보로 연결한다")
+        void runOnce_productionRows_createGenealogyAcrossChunks() throws Exception {
+            givenSample("inbox", "F01", F01);
+
+            ingestService.runOnce();
+
+            assertThat(jdbc.queryForList("""
+                    SELECT m.lot_no AS material_lot, p.lot_no AS product_lot, g.production_no, g.qty_used
+                    FROM lot_genealogy g
+                    JOIN lot m ON m.lot_id = g.material_lot_id
+                    JOIN lot p ON p.lot_id = g.product_lot_id
+                    ORDER BY m.lot_no
+                    """)).containsExactly(
+                    Map.of("material_lot", "M0101-20261201-01", "product_lot", "P0123-20261214-01",
+                            "production_no", "PR-F01-20261214-001", "qty_used", new BigDecimal("100.000")),
+                    Map.of("material_lot", "M0412-20261120-01", "product_lot", "P0123-20261214-01",
+                            "production_no", "PR-F01-20261214-001", "qty_used", new BigDecimal("250.000")));
+        }
+
+        @Test
+        @DisplayName("음수 재고로 거부된 생산 소비와 중복 재전달은 LOT 계보에 반영하지 않는다")
+        void runOnce_rejectedAndDuplicateProductionRows_doNotChangeGenealogy() throws Exception {
+            String original = Files.readString(SAMPLES.resolve("inbox/F01/" + F01 + ".csv"));
+            String invalid = original.replace(",250.000,KG,,,PR-F01-20261214-001",
+                    ",1250.000,KG,,,PR-F01-20261214-001");
+            givenFile("F01", F01, invalid.getBytes(StandardCharsets.UTF_8));
+
+            ingestService.runOnce();
+
+            assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error", String.class))
+                    .containsExactly("NEGATIVE_STOCK");
+            assertThat(jdbc.queryForList("""
+                    SELECT m.lot_no FROM lot_genealogy g JOIN lot m ON m.lot_id = g.material_lot_id
+                    """, String.class)).containsExactly("M0101-20261201-01");
+            assertThat(jdbc.queryForObject("SELECT qty_used FROM lot_genealogy", BigDecimal.class))
+                    .isEqualByComparingTo("100");
+
+            givenFile("F01", "F01_20261214093000_000002", invalid.getBytes(StandardCharsets.UTF_8));
+            ingestService.runOnce();
+
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM lot_genealogy", Integer.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT qty_used FROM lot_genealogy", BigDecimal.class))
+                    .isEqualByComparingTo("100");
+            invariants.assertAll();
+        }
     }
 
     @Nested

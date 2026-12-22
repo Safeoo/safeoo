@@ -189,4 +189,29 @@
             last_txn_id = GREATEST(inventory_balance.last_txn_id, EXCLUDED.last_txn_id),
             updated_at = EXCLUDED.updated_at
     </insert>
+
+    <insert id="refreshGenealogy">
+        WITH production_keys(site_id, production_no) AS (
+            VALUES
+            <foreach collection="keys" item="k" separator=",">
+                (#{k.siteId}, #{k.productionNo})
+            </foreach>
+        ), outputs AS (
+            SELECT DISTINCT t.site_id, t.ref_no, t.lot_id
+            FROM inventory_txn t JOIN production_keys k
+              ON k.site_id = t.site_id AND k.production_no = t.ref_no
+            WHERE t.txn_type = 'PRODUCTION_OUTPUT'
+        ), consumes AS (
+            SELECT t.site_id, t.ref_no, t.lot_id, SUM(-t.qty_delta) AS qty_used
+            FROM inventory_txn t JOIN production_keys k
+              ON k.site_id = t.site_id AND k.production_no = t.ref_no
+            WHERE t.txn_type = 'PRODUCTION_CONSUME'
+            GROUP BY t.site_id, t.ref_no, t.lot_id
+        )
+        INSERT INTO lot_genealogy (product_lot_id, material_lot_id, production_no, site_id, qty_used)
+        SELECT o.lot_id, c.lot_id, o.ref_no, o.site_id, c.qty_used
+        FROM outputs o JOIN consumes c ON c.site_id = o.site_id AND c.ref_no = o.ref_no
+        ON CONFLICT (product_lot_id, material_lot_id, production_no) DO UPDATE
+        SET site_id = EXCLUDED.site_id, qty_used = EXCLUDED.qty_used
+    </insert>
 </mapper>

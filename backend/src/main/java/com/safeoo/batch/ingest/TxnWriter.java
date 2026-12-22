@@ -26,6 +26,7 @@ import com.safeoo.dao.IngestTxnDao.InsertedTxn;
 import com.safeoo.dao.IngestTxnDao.LotId;
 import com.safeoo.dao.IngestTxnDao.LotKey;
 import com.safeoo.dao.IngestTxnDao.NewLot;
+import com.safeoo.dao.IngestTxnDao.ProductionKey;
 import com.safeoo.dao.IngestTxnDao.StoredBalance;
 import com.safeoo.dao.IngestTxnDao.TxnInsert;
 import com.safeoo.dao.IngestTxnDao.TxnKey;
@@ -115,6 +116,16 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
         }
         if (inserted.size() != inserts.size()) {
             throw new IllegalStateException("거래 판정 후 원장 키 충돌: 청크를 다시 실행해야 함");
+        }
+        Set<ProductionKey> productionKeys = new LinkedHashSet<>();
+        for (TxnInsert txn : inserts) {
+            if (TxnType.PRODUCTION_CONSUME.name().equals(txn.txnType())
+                    || TxnType.PRODUCTION_OUTPUT.name().equals(txn.txnType())) {
+                productionKeys.add(new ProductionKey(txn.siteId(), txn.refNo()));
+            }
+        }
+        if (!productionKeys.isEmpty()) {
+            txnDao.refreshGenealogy(List.copyOf(productionKeys));
         }
         count(inserted.size(), duplicates);
     }
