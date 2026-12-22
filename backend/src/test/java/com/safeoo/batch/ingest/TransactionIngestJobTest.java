@@ -469,15 +469,33 @@ class TransactionIngestJobTest {
         jdbc.update("DELETE FROM transfer");
         LocalDateTime outAt = LocalDateTime.of(2026, 12, 20, 10, 0);
         jdbc.update("UPDATE inventory_txn SET occurred_at = ? WHERE txn_type = 'TRANSFER_OUT'", outAt);
+        long fileId = jdbc.queryForObject("SELECT file_id FROM inventory_txn WHERE txn_type = 'TRANSFER_OUT'", Long.class);
 
-        txnDao.reconcileTransfers(outAt.plusHours(48));
+        txnDao.reconcileTransfers(outAt.plusHours(48), List.of(fileId));
         assertThat(jdbc.queryForMap("SELECT status, qty_out FROM transfer"))
                 .containsEntry("status", "IN_TRANSIT");
         assertThat(jdbc.queryForObject("SELECT qty_out FROM transfer", BigDecimal.class))
                 .isEqualByComparingTo("300");
 
-        txnDao.reconcileTransfers(outAt.plusHours(48).plusNanos(1_000));
+        assertThat(txnDao.reconcileTransfers(outAt.plusHours(48))).isZero();
+        assertThat(txnDao.reconcileTransfers(outAt.plusHours(48).plusNanos(1_000))).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM transfer", String.class)).isEqualTo("OVERDUE");
+        assertThat(txnDao.reconcileTransfers(outAt.plusHours(49), List.of(fileId))).isZero();
+        invariants.assertAll();
+    }
+
+    @Test
+    @DisplayName("새 파일이 없는 스캔도 48시간을 넘긴 이동만 OVERDUE로 갱신한다")
+    void runOnce_withoutNewFile_marksOnlyDueTransfer() throws Exception {
+        givenSample("inbox", "F01", F01);
+        ingestService.runOnce();
+        jdbc.update("UPDATE transfer SET status = 'IN_TRANSIT'");
+
+        RunResult result = ingestService.runOnce();
+
+        assertThat(result.files()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT status FROM transfer", String.class)).isEqualTo("OVERDUE");
+        assertThat(txnDao.reconcileTransfers(LocalDateTime.now())).isZero();
         invariants.assertAll();
     }
 

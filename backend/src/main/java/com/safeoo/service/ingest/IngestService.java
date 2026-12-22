@@ -79,7 +79,7 @@ public class IngestService {
         for (long fileId : fileDao.findIdsByStatus(IngestFileStatus.RECEIVED.name())) {
             runs.add(new FileRun(fileId, ingest(fileId)));
         }
-        txnDao.reconcileTransfers(LocalDateTime.now(clock));
+        txnDao.reconcileTransfers(LocalDateTime.now(clock), runs.stream().map(FileRun::fileId).toList());
         return new RunResult(scan.getStatus(), runs);
     }
 

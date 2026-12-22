@@ -60,8 +60,14 @@ public interface IngestTxnDao {
     /** 사업장 잠금 이후 현재 잔량을 읽어 청크 내 순차 거래의 음수 여부를 판정한다. */
     List<StoredBalance> findBalances(@Param("keys") List<BalanceKey> keys);
 
-    /** 원장 거래에서 이동을 재구성하고 48시간 초과 건을 OVERDUE로 다시 계산한다. */
-    int reconcileTransfers(@Param("reconciledAt") LocalDateTime reconciledAt);
+    /** 처리한 파일의 이동과 48시간 초과 후보만 원장에서 재구성한다. */
+    int reconcileTransfers(@Param("reconciledAt") LocalDateTime reconciledAt,
+                           @Param("fileIds") List<Long> fileIds);
+
+    /** 파일을 처리하지 않은 주기에도 OVERDUE 판정은 실행한다. */
+    default int reconcileTransfers(LocalDateTime reconciledAt) {
+        return reconcileTransfers(reconciledAt, List.of());
+    }
 
     /** {@code ON CONFLICT (site_id, source_txn_id) DO NOTHING RETURNING}: 새로 들어간 행만 돌려준다 */
     List<InsertedTxn> insertTxns(@Param("txns") List<TxnInsert> txns);
