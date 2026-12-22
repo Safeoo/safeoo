@@ -50,7 +50,7 @@ variable "loadgen_enabled" {
 }
 
 variable "loadgen_instance_type" {
-  description = "부하 발생기 유형. 요청률 기반은 서버가 느려질수록 VU가 늘어나므로 비버스트형"
+  description = "부하 발생기 유형. VU 수백 개를 12분 동안 계속 돌리므로 비버스트형"
   type        = string
   default     = "c6i.large"
 }
