@@ -14,4 +14,17 @@ public interface MatchCandidateDao {
      */
     int insertIfAbsent(@Param("noticeId") long noticeId, @Param("itemId") long itemId,
                        @Param("method") String method, @Param("evidence") String evidence);
+
+    /** AI 후보. confidence를 함께 넣는다. 이미 있는 (공고, 품목) 후보는 그대로 둔다 */
+    int insertAiIfAbsent(@Param("noticeId") long noticeId, @Param("itemId") long itemId,
+                         @Param("confidence") java.math.BigDecimal confidence, @Param("evidence") String evidence);
+
+    /**
+     * 공고 내용이 바뀌었을 때 이전 내용으로 기계가 만든 미검토 후보(규칙·AI, {@code PENDING})를 지운다.
+     * 다시 매칭한 결과만 최신 공고 기준의 후보로 남게 하기 위해서다. 사람이 검토한 후보({@code ACCEPTED}·{@code REJECTED})와
+     * 사람이 직접 추가한 후보({@code MANUAL})는 이력으로 남긴다.
+     *
+     * @return 지운 후보 수
+     */
+    int deleteStaleMachineCandidates(@Param("noticeId") long noticeId);
 }

@@ -64,6 +64,28 @@
         ORDER BY notice_id
     </select>
 
+    <select id="findIdsForAiMatch" resultType="long">
+        SELECT notice_id
+        FROM recall_notice
+        WHERE match_status IN ('UNPROCESSED', 'AI_FAILED')
+        ORDER BY notice_id
+    </select>
+
+    <resultMap id="matchTarget" type="com.safeoo.dao.RecallNoticeDao$MatchTarget">
+        <constructor>
+            <idArg column="notice_id" javaType="_long"/>
+            <arg column="raw_json" javaType="string"/>
+            <arg column="summary" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findMatchTargetById" resultMap="matchTarget">
+        SELECT notice_id, raw_json::text AS raw_json,
+               CASE WHEN ai_status = 'SUCCESS' THEN ai_summary ->> 'summary' END AS summary
+        FROM recall_notice
+        WHERE notice_id = #{noticeId}
+    </select>
+
     <update id="markSummarySuccess">
         UPDATE recall_notice
         SET ai_summary = CAST(#{summaryJson} AS jsonb), ai_status = 'SUCCESS'

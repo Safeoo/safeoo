@@ -31,6 +31,10 @@ public interface RecallNoticeDao {
     record StoredNotice(long noticeId, String rawJson) {
     }
 
+    /** @param summary AI 요약문({@code ai_summary.summary}). 없으면 null */
+    record MatchTarget(long noticeId, String rawJson, String summary) {
+    }
+
     /**
      * 자연키({@code rtrvldsuse_seq})로 넣거나 갱신한다. 내용 해시가 같으면 아무것도 바꾸지 않고 빈 값을 돌려준다(F05-01).
      * 내용이 바뀌면 매칭·요약 상태를 처음으로 되돌려 다시 처리하게 한다.
@@ -45,6 +49,11 @@ public interface RecallNoticeDao {
 
     /** 요약 대상: 아직 요약하지 않았거나 {@code AI_FAILED}인 공고. {@code MANUAL_REQUIRED}는 빠진다(RC-23) */
     List<Long> findIdsForAiSummary();
+
+    /** AI 후보 매칭 대상: 규칙 매칭이 안 됐거나({@code UNPROCESSED}) 지난번 AI 매칭이 실패한 공고 */
+    List<Long> findIdsForAiMatch();
+
+    Optional<MatchTarget> findMatchTargetById(long noticeId);
 
     int markSummarySuccess(@Param("noticeId") long noticeId, @Param("summaryJson") String summaryJson);
 

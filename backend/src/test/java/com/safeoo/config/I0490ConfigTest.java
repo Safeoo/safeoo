@@ -2,7 +2,6 @@ package com.safeoo.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
@@ -15,7 +14,7 @@ class I0490ConfigTest {
 
     private static I0490Properties properties(I0490Properties.Mode mode, String apiKey) {
         return new I0490Properties(mode, apiKey, "https://openapi.foodsafetykorea.go.kr/api", 1000,
-                Duration.ofSeconds(5), Duration.ofSeconds(30), Path.of("../fixtures/i0490/responses.json"), "page_ok_sample");
+                Duration.ofSeconds(5), Duration.ofSeconds(30), "../fixtures/i0490/responses.json", "page_ok_sample");
     }
 
     @Test

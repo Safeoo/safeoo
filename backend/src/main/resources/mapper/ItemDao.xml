@@ -11,4 +11,58 @@
     <select id="findItemIdsByReportNo" resultType="long">
         SELECT item_id FROM item WHERE report_no = #{reportNo} ORDER BY item_id
     </select>
+
+    <resultMap id="itemHit" type="com.safeoo.dao.ItemDao$ItemHit">
+        <constructor>
+            <arg column="item_code" javaType="string"/>
+            <arg column="item_type" javaType="string"/>
+            <arg column="name" javaType="string"/>
+            <arg column="category" javaType="string"/>
+            <arg column="supplier_name" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <!-- ix_item_name(gin_trgm_ops). 검색어의 %·_는 서비스에서 지운다 -->
+    <select id="searchItems" resultMap="itemHit">
+        SELECT i.item_code, i.item_type, i.name, i.category, s.name AS supplier_name
+        FROM item i
+        LEFT JOIN supplier s ON s.supplier_id = i.supplier_id
+        WHERE i.item_type = #{itemType}
+          AND (i.name ILIKE '%' || #{keyword} || '%' OR similarity(i.name, #{keyword}) &gt;= 0.2)
+        <if test="supplierName != null">
+          AND s.name ILIKE '%' || #{supplierName} || '%'
+        </if>
+        ORDER BY similarity(i.name, #{keyword}) DESC, i.item_code
+        LIMIT #{limit}
+    </select>
+
+    <resultMap id="purchase" type="com.safeoo.dao.ItemDao$PurchaseRecord">
+        <constructor>
+            <arg column="occurred_at" javaType="java.time.LocalDateTime"/>
+            <arg column="site_code" javaType="string"/>
+            <arg column="lot_no" javaType="string"/>
+            <arg column="qty_delta" javaType="java.math.BigDecimal"/>
+            <arg column="supplier_code" javaType="string"/>
+            <arg column="supplier_name" javaType="string"/>
+            <arg column="mfg_date" javaType="java.time.LocalDate"/>
+            <arg column="expiry_date" javaType="java.time.LocalDate"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findPurchaseHistory" resultMap="purchase">
+        SELECT t.occurred_at, st.site_code, l.lot_no, t.qty_delta, t.counterparty_code AS supplier_code,
+               sp.name AS supplier_name, l.mfg_date, l.expiry_date
+        FROM inventory_txn t
+        JOIN lot l ON l.lot_id = t.lot_id
+        JOIN item i ON i.item_id = l.item_id
+        JOIN site st ON st.site_id = t.site_id
+        LEFT JOIN supplier sp ON sp.supplier_code = t.counterparty_code
+        WHERE i.item_code = #{itemCode} AND t.txn_type = 'MATERIAL_RECEIPT'
+        ORDER BY t.occurred_at DESC, t.txn_id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="findIdByCode" resultType="long">
+        SELECT item_id FROM item WHERE item_code = #{itemCode}
+    </select>
 </mapper>

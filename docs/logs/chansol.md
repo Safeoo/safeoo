@@ -210,3 +210,62 @@
 
 ### 다음
 - 12-18: F06-02 AI 후보 매칭
+
+## 2026-12-18 · F06-02 AI 후보 매칭 (Tool Calling)
+
+### 구현
+- Tool: `ItemSearchTool`(`searchProducts`, `searchMaterials`), `PurchaseHistoryTool`(`getPurchaseHistory`). 읽기 전용, `ItemSearchService` → `ItemDao`
+- `ItemDao`: 이름 부분 일치 + pg_trgm 유사도 검색, 원재료 입고 이력, 코드 → ID
+- `NoticeMatcher` → `SpringAiNoticeMatcher`(프롬프트·스키마 `ai-match_v1`) / `DisabledNoticeMatcher`, `MatchResult`, `AiMatchMapper`
+- aiMatchStep(Chunk 1)을 aiSummaryStep 뒤에 연결. AI 후보는 `method=AI`, `PENDING`, confidence·근거와 함께 저장
+- `ai_call_log`에 `tool_calls` 기록. `prompt_id`·`prompt_version` 분리
+- 명세 §10.3·§10.4 (v0.11), RECOVERY_SCENARIOS RC-24 자동화 표시
+- #15 merge, #21 base를 dev로 변경
+
+### 결정과 이유
+- **Tool을 호출마다 새로 만든다**: 그 호출에서 Tool이 돌려준 품목 코드만 후보로 인정하려면 호출 단위로 모아야 한다. Bean으로 두면 동시 호출에서 섞인다.
+- **검증 실패만 1번 재요청**: 환각 itemCode 등은 오류 내용을 붙여 다시 묻는다. 타임아웃·HTTP 오류는 다시 물어도 같을 가능성이 커서 다음 실행에 맡긴다.
+- **매칭 실패 횟수는 `ai_call_log`로 센다**: `ai_retry`는 요약용이고 매칭용 칼럼이 없다. 마이그레이션을 추가하는 대신 공고가 마지막으로 바뀐 뒤의 `FAILED` 로그 수를 쓴다. 공고가 바뀌면 자연히 0부터 다시 센다.
+- **strict 스키마에서 범위·개수 제약을 뺐다**: strict 모드가 받지 않는 키워드가 있을 수 있어서, `confidence` 0~1과 최대 5개는 서버에서만 본다.
+- **Chunk 1**: Tool 호출이 여러 번 오가 공고 1건에 6~12초. 커밋 단위를 작게 해 DB 연결을 오래 잡지 않게 했다(어제 #21 리뷰에서 윤수가 짚은 부분).
+
+### 찾은 문제
+- `ai_call_log.prompt_version`이 `VARCHAR(10)`인데 `ai-match_v1`은 11자라 INSERT가 실패했다. 통합 테스트에서 잡았다. 프롬프트 이름은 `prompt_id`로, 버전은 `v1`만 넣게 바꿨다(요약도 같이).
+
+### 검증
+- 전체 `./gradlew test` 105개 통과(실제 PostgreSQL)
+- `SpringAiNoticeMatcherTest`: 실제 Spring AI OpenAI 클라이언트 → 가짜 OpenAI 서버(`HttpServer`) → Tool 실행(DB) 전체 경로. tool_calls → Tool 결과가 다음 요청에 실림, 환각 시 재요청 후 실패, 재요청 성공, HTTP 500
+- `RecallNoticeJobTest`에 3개 추가: 규칙 미매칭 공고만 AI 매칭, RC-24(실패 → 3번째 `MANUAL_REQUIRED` → 더 안 부름), 공고 변경 시 실패 횟수 초기화
+- 실제 GMS 1회(공고 2건, 임시 테스트, 커밋 안 함): 갈비 공고는 Tool 2번으로 후보 1개(12.0s), 요거트 공고는 검색 3번 후 후보 없음과 이유(6.2s). Tool Calling + strict json_schema 같이 동작
+
+### 미해결
+- 원재료 경로(공고 제조업체 = 자사 공급사)는 테스트용 공급사 데이터로 실호출 확인을 아직 못 했다. 시뮬레이터 마스터가 들어오면 다시 본다
+- 수동 검색(F06-05)은 `ItemSearchService`를 그대로 쓸 예정
+
+### 다음
+- 12-21: 공고 목록·상세, 후보 검토·수동 검색 화면
+
+## 2026-12-21 · F06-02 리뷰 반영 (#25)
+
+### 구현
+- 검색 Tool을 부르지 않고 후보 없음으로 답하면 검증 실패로 보고 1번 재요청한다. 재요청에서도 같으면 `AI_FAILED`(윤수 리뷰)
+- 공고 내용이 바뀌면 이전 내용으로 만든 미검토 규칙·AI 후보(`PENDING`)를 같은 트랜잭션에서 지운다. 검토된 후보와 수동 후보는 남긴다(예원 리뷰)
+- `.env.example`의 `SAFEOO_AI_ENABLED=`·`LLM_BASE_URL=`·`LLM_MODEL=` 빈 값을 고쳤다
+- 최신 dev를 merge commit으로 반영했다(이미 올린 PR 브랜치라 rebase·force push 대신)
+
+### 결정과 이유
+- **후보 없음은 검색한 뒤에만 받는다**: `NO_MATCH`는 다시 매칭하지 않는 종료 상태라, 찾아보지도 않은 "없음"이 확정되면 놓친 후보를 되찾을 길이 없다. `getPurchaseHistory`만 부른 경우도 검색으로 치지 않는다(품목 코드를 알아야 부를 수 있어서).
+- **지우는 것은 기계가 만든 미검토 후보만**: 사람이 내린 판단(채택·기각)과 사람이 고른 후보(수동)는 공고가 바뀌어도 이력으로 남아야 한다. 칼럼을 추가하지 않고 기존 칼럼(`reviewed_at` < `last_changed_at`)으로 "공고 변경 전 검토"를 구분할 수 있어 마이그레이션을 늘리지 않았다. 화면 표시는 F05-02 후보 API에서 한다.
+- 회수 건이 참조하는 후보는 지우지 않는다(조건에 `NOT EXISTS`). `PENDING`은 회수 건에 들어갈 수 없지만 FK 오류로 수집 Step 전체가 실패하지 않게 막아 두었다.
+- **빈 환경 변수**: `.env`의 `KEY=`는 yml의 `${KEY:기본값}`을 빈 문자열로 덮어쓴다. `safeoo.ai.enabled`가 빈 값이면 `@ConditionalOnProperty`가 `true`·`false` 어느 쪽에도 맞지 않아 `NoticeSummarizer` Bean이 없고, 컨텍스트가 뜨지 않아 DB 테스트 55개가 실패했다.
+
+### 검증
+- 전체 `./gradlew test` 340개 통과(실제 PostgreSQL, Docker)
+- 추가: `AiMatchMapperTest` 2개, `SpringAiNoticeMatcherTest` 2개(가짜 OpenAI 서버로 재요청 경로), `RecallNoticeJobTest` 1개(규칙·AI·수동·채택 후보가 섞인 공고 3건의 내용 변경)
+- 삭제 SQL 조건을 일부러 망가뜨리면 새 `RecallNoticeJobTest`가 실패하는 것을 확인했다
+
+### 미해결
+- 공고 변경 전에 채택된 후보는 상태 전이가 없어 다시 검토할 수 없다. 화면에 "공고 변경 전 검토" 표시만 한다
+
+### 다음
+- F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 API와 화면

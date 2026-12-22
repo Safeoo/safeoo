@@ -30,7 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnProperty(name = "safeoo.ai.enabled", havingValue = "true", matchIfMissing = true)
 class SpringAiNoticeSummarizer implements NoticeSummarizer {
 
-    static final String PROMPT_VERSION = "ai-sum_v1";
+    static final String PROMPT_ID = "ai-sum";
+    /** {@code ai_call_log.prompt_version}(10자)에 들어가는 버전. 파일 이름은 {@code ai-sum_v1} */
+    static final String PROMPT_VERSION = "v1";
 
     private final ChatClient chatClient;
     private final JsonMapper jsonMapper;
@@ -42,10 +44,10 @@ class SpringAiNoticeSummarizer implements NoticeSummarizer {
         this.chatClient = ChatClient.create(chatModel);
         this.jsonMapper = jsonMapper;
         this.mapper = new AiSummaryMapper(jsonMapper);
-        this.systemPrompt = read("prompts/" + PROMPT_VERSION + ".st");
+        this.systemPrompt = read("prompts/" + PROMPT_ID + "_" + PROMPT_VERSION + ".st");
         this.responseFormat = ResponseFormat.builder()
                 .type(ResponseFormat.Type.JSON_SCHEMA)
-                .jsonSchema(read("prompts/" + PROMPT_VERSION + ".schema.json"))
+                .jsonSchema(read("prompts/" + PROMPT_ID + "_" + PROMPT_VERSION + ".schema.json"))
                 .strict(true)
                 .build();
     }
