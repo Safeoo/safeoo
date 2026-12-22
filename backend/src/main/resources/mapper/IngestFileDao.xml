@@ -103,4 +103,15 @@
             error_rows = #{errorRows}, processed_at = LOCALTIMESTAMP
         WHERE file_id = #{fileId}
     </update>
+
+    <select id="findIdsToLoad" resultType="_long">
+        SELECT file_id FROM ingest_file WHERE status IN ('RECEIVED', 'FAILED')
+        ORDER BY split_part(file_name, '_', 2), site_id, file_seq, file_id
+    </select>
+
+    <update id="failInterrupted">
+        UPDATE ingest_file
+        SET status = 'FAILED', processed_at = LOCALTIMESTAMP, message = #{message}
+        WHERE status = 'PROCESSING'
+    </update>
 </mapper>
