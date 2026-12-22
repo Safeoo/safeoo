@@ -394,6 +394,30 @@ class TransactionIngestJobTest {
     }
 
     @Test
+    @DisplayName("거부된 이동 입고를 잔량에 더하지 않아 후속 납품의 음수 재고를 격리한다")
+    void runOnce_rejectedTransferIn_doesNotFundLaterDelivery() throws Exception {
+        jdbc.update("""
+                INSERT INTO transfer (shipment_no, from_site_id, to_site_id, lot_id, status)
+                SELECT 'SH-F01-20261214-0001', f.site_id, d.site_id, 999, 'IN_TRANSIT'
+                FROM site f CROSS JOIN site d WHERE f.site_code = 'F01' AND d.site_code = 'D01'
+                """);
+        givenRows("F01", F01,
+                "F01-T000000001,PRODUCTION_OUTPUT,2026-12-14T08:00:00+09:00,F01,PRODUCT,P0123,P0123-20261214-01,5,EA,,,PR-F01-20261214-001,2026-12-14,2027-06-12",
+                "F01-T000000002,TRANSFER_IN,2026-12-14T08:01:00+09:00,F01,PRODUCT,P0123,P0123-20261214-01,5,EA,SITE,D01,SH-F01-20261214-0001,,",
+                "F01-T000000003,DELIVERY,2026-12-14T08:02:00+09:00,F01,PRODUCT,P0123,P0123-20261214-01,10,EA,CUSTOMER,C0042,,,");
+
+        ingestService.runOnce();
+
+        assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error ORDER BY line_no", String.class))
+                .containsExactly("INVALID_FORMAT", "NEGATIVE_STOCK");
+        assertThat(jdbc.queryForList("SELECT source_txn_id FROM inventory_txn", String.class))
+                .containsExactly("F01-T000000001");
+        assertThat(balance("F01", "P0123-20261214-01")).isEqualByComparingTo("5");
+        invariants.assertNoNegativeStock();
+        invariants.assertLedgerEqualsBalance();
+    }
+
+    @Test
     @DisplayName("지연 파일이 완료되면 순번 누락을 해소하고 최고 순번을 유지한다")
     void runOnce_lateFile_closesSequenceGap() throws Exception {
         String original = Files.readAllLines(SAMPLES.resolve("inbox/F01/" + F01 + ".csv")).get(1);
