@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import com.safeoo.config.FileScanJobConfig;
 import com.safeoo.config.TransactionIngestJobConfig;
 import com.safeoo.dao.IngestFileDao;
+import com.safeoo.dao.IngestTxnDao;
 import com.safeoo.domain.ingest.IngestFileStatus;
 
 /**
@@ -43,16 +44,18 @@ public class IngestService {
     private final Job fileScanJob;
     private final Job transactionIngestJob;
     private final IngestFileDao fileDao;
+    private final IngestTxnDao txnDao;
     private final Clock clock;
     private final IngestLock lock;
 
     public IngestService(JobOperator jobOperator, @Qualifier("fileScanJob") Job fileScanJob,
-                         @Qualifier("transactionIngestJob") Job transactionIngestJob, IngestFileDao fileDao, Clock clock,
-                         IngestLock lock) {
+                         @Qualifier("transactionIngestJob") Job transactionIngestJob, IngestFileDao fileDao,
+                         IngestTxnDao txnDao, Clock clock, IngestLock lock) {
         this.jobOperator = jobOperator;
         this.fileScanJob = fileScanJob;
         this.transactionIngestJob = transactionIngestJob;
         this.fileDao = fileDao;
+        this.txnDao = txnDao;
         this.clock = clock;
         this.lock = lock;
     }
@@ -76,6 +79,7 @@ public class IngestService {
         for (long fileId : fileDao.findIdsByStatus(IngestFileStatus.RECEIVED.name())) {
             runs.add(new FileRun(fileId, ingest(fileId)));
         }
+        txnDao.reconcileTransfers(LocalDateTime.now(clock), runs.stream().map(FileRun::fileId).toList());
         return new RunResult(scan.getStatus(), runs);
     }
 
