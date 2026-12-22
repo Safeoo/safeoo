@@ -13,11 +13,20 @@ const products = computed(() => [...new Map(trace.value.map(row => {
 })).values()])
 const dateTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'medium' })
 const number = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 3 })
-function loadFilter() { for (const key of Object.keys(filter)) filter[key] = String(route.query[key] || filter[key]) }
+function loadFilter() {
+  for (const key of Object.keys(filter)) filter[key] = String(route.query[key] || (key === 'direction' ? 'backward' : ''))
+}
 async function search() {
-  error.value = ''; loading.value = true
   const q = Object.fromEntries(Object.entries(filter).filter(([, v]) => v))
-  await router.replace({ path: '/trace', query: q })
+  if (Object.keys(q).length === Object.keys(route.query).length &&
+      Object.entries(q).every(([key, value]) => route.query[key] === value)) {
+    await loadTrace()
+  } else {
+    await router.replace({ path: '/trace', query: q })
+  }
+}
+async function loadTrace() {
+  error.value = ''; loading.value = true
   try {
     if (!filter.lotNo) throw new Error('LOT 번호를 입력하세요.')
     trace.value = await api(`/api/trace/lots/${encodeURIComponent(filter.lotNo)}?${new URLSearchParams({ itemCode: filter.itemCode, direction: filter.direction })}`)
@@ -38,7 +47,11 @@ async function search() {
   } catch (e) { error.value = e.details?.[0]?.message || e.message || '추적 조회에 실패했습니다.' }
   finally { loading.value = false }
 }
-watch(() => route.fullPath, () => { loadFilter(); if (route.query.lotNo) search() }, { immediate: true })
+watch(() => route.fullPath, () => {
+  loadFilter()
+  if (route.query.lotNo) loadTrace()
+  else { trace.value = []; deliveries.value = null }
+}, { immediate: true })
 </script>
 
 <template>

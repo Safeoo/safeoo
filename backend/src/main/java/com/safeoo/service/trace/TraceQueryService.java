@@ -6,7 +6,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,10 +29,27 @@ public class TraceQueryService {
     }
 
     public List<Trace> trace(String lotNo, String itemCode, String direction) {
-        return mapper.trace(lotNo, itemCode, direction).stream()
+        var rows = mapper.trace(lotNo, itemCode, direction);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        var productLotIds = rows.stream().map(TraceMapper.TraceRow::productLotId).distinct().toList();
+        Map<Long, List<TraceMapper.Movement>> movements = new HashMap<>();
+        for (var row : mapper.movementsForLots(productLotIds)) {
+            movements.computeIfAbsent(row.productLotId(), ignored -> new ArrayList<>())
+                    .add(new TraceMapper.Movement(row.shipmentNo(), row.fromSite(), row.toSite(),
+                            row.qtyOut(), row.qtyIn(), row.status()));
+        }
+        Map<Long, List<TraceMapper.NetDelivery>> netDeliveries = new HashMap<>();
+        for (var row : mapper.netDeliveriesForLots(productLotIds)) {
+            netDeliveries.computeIfAbsent(row.productLotId(), ignored -> new ArrayList<>())
+                    .add(new TraceMapper.NetDelivery(row.customerCode(), row.netQty()));
+        }
+        return rows.stream()
                 .map(r -> new Trace(r.lotNo(), r.itemCode(), r.productionNo(), r.relatedLotNo(), r.relatedItemCode(),
                         r.siteCode(), r.supplierCode(), r.qtyUsed(), kst(r.occurredAt()),
-                        mapper.movements(r.productLotId()), mapper.netDeliveries(r.productLotId())))
+                        movements.getOrDefault(r.productLotId(), List.of()),
+                        netDeliveries.getOrDefault(r.productLotId(), List.of())))
                 .toList();
     }
 

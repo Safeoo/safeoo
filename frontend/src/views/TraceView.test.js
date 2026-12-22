@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { api } from '../api/client.js'
 import TraceView from './TraceView.vue'
@@ -34,4 +34,21 @@ it('서버 오류를 화면에 표시한다', async () => {
   api.mockRejectedValue(new Error('조회 실패'))
   await mount('lotNo=M1&direction=forward')
   await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe('조회 실패'))
+})
+it('필터 제출 때 추적과 납품을 각각 한 번만 조회한다', async () => {
+  api.mockImplementation(async path => path.includes('/lots/')
+    ? [{ lotNo: 'P1', itemCode: 'P', relatedLotNo: 'M1', relatedItemCode: 'M', productionNo: 'PR1' }]
+    : { content: [], total: 0, size: 200 })
+  await mount('lotNo=P1&direction=backward')
+  await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(2))
+  api.mockClear()
+
+  const input = host.querySelector('input')
+  input.value = 'P2'; input.dispatchEvent(new Event('input', { bubbles: true }))
+  await nextTick()
+  host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+  await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(2))
+  expect(api.mock.calls.filter(([path]) => path.includes('/lots/'))).toHaveLength(1)
+  expect(api.mock.calls.filter(([path]) => path.includes('/deliveries?'))).toHaveLength(1)
 })

@@ -24,10 +24,10 @@ public interface TraceMapper {
             JOIN lot related ON related.lot_id = <choose><when test="direction == 'backward'">g.material_lot_id</when><otherwise>g.product_lot_id</otherwise></choose>
             JOIN item related_item ON related_item.item_id = related.item_id
             LEFT JOIN site s ON s.site_id = g.site_id
-            LEFT JOIN supplier sup ON sup.supplier_id = related_item.supplier_id
+            LEFT JOIN supplier sup ON sup.supplier_id = <choose><when test="direction == 'forward'">base_item.supplier_id</when><otherwise>related_item.supplier_id</otherwise></choose>
             WHERE base.lot_no = #{lotNo}
               <if test="itemCode != null and itemCode != ''">AND base_item.item_code = #{itemCode}</if>
-            ORDER BY g.production_no, related.lot_no
+            ORDER BY g.production_no, related.lot_no, g.product_lot_id, g.material_lot_id
             </script>
             """)
     List<TraceRow> trace(@Param("lotNo") String lotNo, @Param("itemCode") String itemCode,
@@ -58,26 +58,35 @@ public interface TraceMapper {
                                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
     @Select("""
-            SELECT t.shipment_no, f.site_code AS from_site, s.site_code AS to_site,
+            <script>
+            SELECT t.lot_id AS product_lot_id, t.shipment_no, f.site_code AS from_site, s.site_code AS to_site,
                    t.qty_out, t.qty_in, t.status
             FROM transfer t
             LEFT JOIN site f ON f.site_id=t.from_site_id
             LEFT JOIN site s ON s.site_id=t.to_site_id
-            WHERE t.lot_id=#{lotId} ORDER BY t.out_at NULLS LAST, t.shipment_no
+            WHERE t.lot_id IN <foreach collection="lotIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            ORDER BY t.lot_id, t.out_at NULLS LAST, t.shipment_no
+            </script>
             """)
-    List<Movement> movements(long lotId);
+    List<MovementRow> movementsForLots(@Param("lotIds") List<Long> lotIds);
 
     @Select("""
-            SELECT counterparty_code AS customer_code, -SUM(qty_delta) AS net_qty
-            FROM inventory_txn WHERE lot_id=#{lotId}
+            <script>
+            SELECT lot_id AS product_lot_id, counterparty_code AS customer_code, -SUM(qty_delta) AS net_qty
+            FROM inventory_txn WHERE lot_id IN
+              <foreach collection="lotIds" item="id" open="(" separator="," close=")">#{id}</foreach>
               AND txn_type IN ('DELIVERY','RETURN') AND counterparty_type='CUSTOMER'
-            GROUP BY counterparty_code ORDER BY counterparty_code
+            GROUP BY lot_id, counterparty_code ORDER BY lot_id, counterparty_code
+            </script>
             """)
-    List<NetDelivery> netDeliveries(long lotId);
+    List<NetDeliveryRow> netDeliveriesForLots(@Param("lotIds") List<Long> lotIds);
 
     record Movement(String shipmentNo, String fromSite, String toSite, BigDecimal qtyOut,
                     BigDecimal qtyIn, String status) {}
     record NetDelivery(String customerCode, BigDecimal netQty) {}
+    record MovementRow(long productLotId, String shipmentNo, String fromSite, String toSite,
+                       BigDecimal qtyOut, BigDecimal qtyIn, String status) {}
+    record NetDeliveryRow(long productLotId, String customerCode, BigDecimal netQty) {}
     record TraceRow(long productLotId, String lotNo, String itemCode, String productionNo, String relatedLotNo,
                     String relatedItemCode, String siteCode, String supplierCode,
                     BigDecimal qtyUsed, LocalDateTime occurredAt) {}
