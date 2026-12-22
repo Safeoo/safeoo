@@ -29,10 +29,10 @@ CloudWatch: CloudFront·ALB·EC2·RDS 지표 → 대시보드 1개
 | 구성 요소 | 사양 | 위치 | 역할 |
 |---|---|---|---|
 | CloudFront | 배포 1개, 기본 도메인(`*.cloudfront.net`) | 엣지 (글로벌) | 단일 진입점. 화면은 S3, `/api/*`는 ALB로 전달 |
-| S3 | 버킷 1개 (비공개) | 서울 리전 | 프론트 정적 파일(Vue 빌드 결과) |
+| S3 | 버킷 2개 (모두 비공개) | 서울 리전 | 프론트: 정적 파일(Vue 빌드 결과, CloudFront OAC만 읽음). 산출물: 앱 jar, k6 스크립트·결과, 적재 데이터(EC2가 IAM 역할로 내려받음) |
 | Internal ALB | 1개 | private 서브넷 (AZ a·c) | CloudFront VPC origin으로 연결. 수평 확장 실험 때 부하 분산 |
 | 앱 EC2 | **c6i.large** (2 vCPU, 4GB), gp3 20GB | public 서브넷 (AZ a) | Spring Boot 실행(API + Batch 한 앱, DEC-006). JVM 힙 2GB |
-| RDS PostgreSQL | **db.m7g.large** (2 vCPU, 8GB), gp3 50GB, Single-AZ | private 서브넷 (DB 서브넷 그룹: AZ a·c) | PostgreSQL 실행. 100만 건 데이터와 인덱스 |
+| RDS PostgreSQL | **db.m7g.large** (2 vCPU, 8GB), gp3 50GB, Single-AZ | private 서브넷 AZ a (앱 EC2와 같은 AZ. DB 서브넷 그룹은 AZ a·c) | PostgreSQL 실행. 100만 건 데이터와 인덱스 |
 | 부하 발생기 EC2 | **c6i.large** (2 vCPU, 4GB) | public 서브넷 (AZ c) | k6 실행. 기본은 CloudFront 도메인으로, 보조 측정은 ALB로 직접 요청 |
 
 ### 앱과 DB에 t계열을 쓰지 않는 이유
