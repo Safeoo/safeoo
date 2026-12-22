@@ -80,7 +80,7 @@ unset PGPASSWORD APP_PW
 
 백엔드 jar를 `s3://<artifacts_bucket>/app/safeoo.jar`에 올리고 앱 EC2에서 `systemctl restart safeoo`를 실행하면, `start.sh`가 jar를 내려받고 Parameter Store에서 비밀값을 읽어 시작한다. Flyway가 테이블을 만든다. 프론트는 `npm run build -- --outDir dist` 결과를 프론트 버킷에 올리고 `/index.html`을 무효화한다.
 
-배포 스크립트는 `infra/scripts/`에 둔다(다음 작업).
+스크립트: `infra/scripts/deploy-backend.sh`, `deploy-frontend.sh`. 더미 데이터 적재는 `load-data.sh`, 부하 테스트 실행은 `run-loadtest.sh`(`infra/scripts/README.md`).
 
 ## 5. 측정 조건 바꾸기
 

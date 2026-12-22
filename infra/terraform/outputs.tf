@@ -1,3 +1,7 @@
+output "region" {
+  value = var.region
+}
+
 output "cloudfront_url" {
   description = "사용자·k6 진입 주소"
   value       = "https://${aws_cloudfront_distribution.main.domain_name}"
@@ -41,4 +45,14 @@ output "artifacts_bucket" {
 
 output "dashboard_url" {
   value = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${aws_cloudwatch_dashboard.main.dashboard_name}"
+}
+
+output "app_instance_ids_text" {
+  description = "배포 스크립트용(공백 구분)"
+  value       = join(" ", aws_instance.app[*].id)
+}
+
+output "target_group_arn" {
+  description = "배포 후 대상 헬스 확인"
+  value       = aws_lb_target_group.app.arn
 }

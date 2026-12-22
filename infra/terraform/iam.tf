@@ -27,12 +27,23 @@ resource "aws_iam_role_policy_attachment" "app_cloudwatch" {
   policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
 }
 
-# 앱 jar 내려받기, 비밀값 읽기(/safeoo/*), RDS 마스터 비밀번호 읽기(앱 계정 생성 때만 씀)
+# 앱 jar·적재 데이터 내려받기, 비밀값 읽기(/safeoo/*), RDS 마스터 비밀번호 읽기(앱 계정 생성 때만 씀)
 data "aws_iam_policy_document" "app" {
   statement {
-    sid       = "ReadAppJar"
+    sid       = "ReadAppJarAndData"
     actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.artifacts.arn}/app/*"]
+    resources = ["${aws_s3_bucket.artifacts.arn}/app/*", "${aws_s3_bucket.artifacts.arn}/data/*"]
+  }
+
+  statement {
+    sid       = "ListData"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.artifacts.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["data/*"]
+    }
   }
 
   statement {
