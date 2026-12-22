@@ -50,7 +50,10 @@ resource "aws_db_instance" "main" {
   username                    = var.db_snapshot_identifier == null ? "safeoo_admin" : null
   manage_master_user_password = true
 
-  multi_az               = var.db_multi_az
+  multi_az = var.db_multi_az
+  # Single-AZ일 때 앱 EC2(1번, AZ a)와 같은 AZ에 둔다. 지정하지 않으면 AWS가 a·c 중 하나를 골라
+  # 측정마다 앱-DB 사이 AZ 간 지연이 달라질 수 있다
+  availability_zone      = var.db_multi_az ? null : local.azs[0]
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [aws_security_group.rds.id]
   parameter_group_name   = aws_db_parameter_group.main.name
