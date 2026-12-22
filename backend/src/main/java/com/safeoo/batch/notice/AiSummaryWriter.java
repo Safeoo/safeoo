@@ -11,7 +11,6 @@ import com.safeoo.dao.AiCallLogDao.NewAiCallLog;
 import com.safeoo.dao.RecallNoticeDao;
 import com.safeoo.domain.notice.AiSummaryStatus;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -48,7 +47,7 @@ public class AiSummaryWriter implements ItemWriter<AiSummaryOutcome> {
                 continue;
             }
             callLogDao.insert(new NewAiCallLog(PURPOSE, PROMPT_ID, r.promptVersion(), model, REF_TYPE,
-                    outcome.noticeId(), asJson(r.requestJson()), asJson(r.rawResponse()), (int) r.latencyMs(),
+                    outcome.noticeId(), asJson(r.requestJson()), asJson(r.rawResponse()), null, (int) r.latencyMs(),
                     r.status().name(), truncate(r.error())));
             if (r.status() == SummaryResult.Status.SUCCESS) {
                 noticeDao.markSummarySuccess(outcome.noticeId(), r.rawResponse());
@@ -59,17 +58,8 @@ public class AiSummaryWriter implements ItemWriter<AiSummaryOutcome> {
         }
     }
 
-    /** jsonb 칸에 넣을 값. JSON이 아닌 응답(스키마 위반 등)도 원문을 남기도록 JSON 문자열로 감싼다 */
-    String asJson(String text) {
-        if (text == null) {
-            return null;
-        }
-        try {
-            jsonMapper.readTree(text);
-            return text;
-        } catch (JacksonException e) {
-            return jsonMapper.writeValueAsString(text);
-        }
+    private String asJson(String text) {
+        return AiLogJson.asJson(jsonMapper, text);
     }
 
     private static String truncate(String s) {

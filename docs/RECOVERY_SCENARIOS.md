@@ -1,7 +1,7 @@
 # 장애 복구 검증 시나리오 (초안)
 
 > 안정성 축 **장애 복구**(찬솔)의 검증 시나리오와 합격 기준이다(`docs/TEAM_PLAN.md` §1.3). 교차 검증자는 **예원**이며, 이 시나리오를 직접 실행해 재현하고 빠진 경우를 추가한다.
-> 상태: 초안(2026-12-14). 2026-12-17 공고·AI 시나리오(RC-11~16, 21~23, 26)를 배치 통합 테스트로 자동화. 코드가 생기면 시나리오마다 배치 통합 테스트 또는 검증 SQL로 바꾸고, 아래 표의 "자동화" 칸을 채운다.
+> 상태: 초안(2026-12-14). 2026-12-17 공고·AI 시나리오(RC-11~16, 21~23, 26)를, 2026-12-18 RC-24를 배치 통합 테스트로 자동화. 코드가 생기면 시나리오마다 배치 통합 테스트 또는 검증 SQL로 바꾸고, 아래 표의 "자동화" 칸을 채운다.
 > 근거: `PROJECT_SPEC.md` F02-05~08, F05-01, F06-01·02·05, §7.3·§7.4, §10.3, §10.7, §12.3, NFR-REC-01.
 
 ## 1. 합격 기준
@@ -84,7 +84,7 @@
 | RC-21 | AI-SUM 응답 30s 초과 | 그 공고만 `AI_FAILED`, 나머지 공고는 계속 처리(skip). Job `COMPLETED` | 공고 상태 | STEP 4 · 자동화 `RecallNoticeJobTest` |
 | RC-22 | AI-SUM 응답이 JSON 스키마 위반 | RC-21과 같다. 잘못된 응답은 저장하지 않는다 | 요약 저장 0 | STEP 4 · 자동화 `RecallNoticeJobTest` |
 | RC-23 | 같은 공고가 3회 연속 `AI_FAILED` | `MANUAL_REQUIRED`로 전이, 다음 실행부터 AI 호출 대상에서 빠짐. 수동 검색으로 후보 추가 가능(F06-05) | 상태 전이, 호출 수 | STEP 4 · 자동화 `RecallNoticeJobTest` |
-| RC-24 | AI-MATCH가 Tool 결과에 없는 itemCode 반환 (환각) | 1회 재요청 → 또 실패하면 `AI_FAILED`. 후보 저장 0 | 후보 수 | STEP 4 |
+| RC-24 | AI-MATCH가 Tool 결과에 없는 itemCode 반환 (환각) | 1회 재요청 → 또 실패하면 `AI_FAILED`. 후보 저장 0 | 후보 수 | STEP 4 · 자동화 `SpringAiNoticeMatcherTest`(재요청 후 실패), `RecallNoticeJobTest`(후보 0, 3회 후 `MANUAL_REQUIRED`) |
 | RC-25 | LLM 키 만료·한도 초과 (401·429) | 해당 실행의 AI 대상 공고 전부 `AI_FAILED`, Job은 완료. 키를 바꾸고(설정만) 다음 실행에서 재시도 | 공고 상태 | STEP 4 |
 | RC-26 | `safeoo.ai.enabled=false` | LLM 호출 0. 공고 → 수동 후보 → 회수 등록까지 가능(F06-05 인수 조건) | 호출 로그 0, 회수 등록 성공 | STEP 4 · 자동화 `RecallNoticeJobTest`(LLM 호출·로그 0, 규칙 후보 생성까지. 회수 등록은 F05-04 후) |
 

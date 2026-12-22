@@ -26,6 +26,7 @@ import com.safeoo.dao.IngestTxnDao.InsertedTxn;
 import com.safeoo.dao.IngestTxnDao.LotId;
 import com.safeoo.dao.IngestTxnDao.LotKey;
 import com.safeoo.dao.IngestTxnDao.NewLot;
+import com.safeoo.dao.IngestTxnDao.ProductionKey;
 import com.safeoo.dao.IngestTxnDao.StoredBalance;
 import com.safeoo.dao.IngestTxnDao.TxnInsert;
 import com.safeoo.dao.IngestTxnDao.TxnKey;
@@ -106,21 +107,7 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
             candidates.put(txn, txn.toInsert(lotId, fileId));
         }
 
-        rejectNegativeStock(candidates);
-
-        // 이동 번호 순서로 갱신해 서로 다른 사업장이 같은 이동 건들을 동시에 처리해도 잠금 순서를 맞춘다.
-        var transferRows = candidates.keySet().stream()
-                .filter(row -> row.type() == TxnType.TRANSFER_OUT || row.type() == TxnType.TRANSFER_IN)
-                .sorted(Comparator.comparing(ValidTxn::refNo, Comparator.nullsLast(Comparator.naturalOrder())))
-                .toList();
-        for (ValidTxn row : transferRows) {
-            if (row.refNo() == null || !"SITE".equals(row.counterpartyType())
-                    || row.counterpartyCode() == null || txnDao.recordTransferLeg(candidates.get(row)) == 0) {
-                candidates.remove(row);
-                errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
-                        RowErrorCode.INVALID_FORMAT.name(), "이동 번호의 방향·사업장·LOT가 기존 거래와 맞지 않음: " + row.refNo()));
-            }
-        }
+        rejectInvalidRows(candidates);
 
         List<TxnInsert> inserts = List.copyOf(candidates.values());
         List<InsertedTxn> inserted = inserts.isEmpty() ? List.of() : txnDao.insertTxns(inserts);
@@ -130,10 +117,20 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
         if (inserted.size() != inserts.size()) {
             throw new IllegalStateException("거래 판정 후 원장 키 충돌: 청크를 다시 실행해야 함");
         }
+        Set<ProductionKey> productionKeys = new LinkedHashSet<>();
+        for (TxnInsert txn : inserts) {
+            if (TxnType.PRODUCTION_CONSUME.name().equals(txn.txnType())
+                    || TxnType.PRODUCTION_OUTPUT.name().equals(txn.txnType())) {
+                productionKeys.add(new ProductionKey(txn.siteId(), txn.refNo()));
+            }
+        }
+        if (!productionKeys.isEmpty()) {
+            txnDao.refreshGenealogy(List.copyOf(productionKeys));
+        }
         count(inserted.size(), duplicates);
     }
 
-    private void rejectNegativeStock(Map<ValidTxn, TxnInsert> candidates) {
+    private void rejectInvalidRows(Map<ValidTxn, TxnInsert> candidates) {
         if (candidates.isEmpty()) {
             return;
         }
@@ -154,6 +151,12 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
             if (next.signum() < 0) {
                 errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
                         RowErrorCode.NEGATIVE_STOCK.name(), "반영 후 잔량이 음수임: " + next.toPlainString()));
+                iterator.remove();
+            } else if ((row.type() == TxnType.TRANSFER_OUT || row.type() == TxnType.TRANSFER_IN)
+                    && (row.refNo() == null || !"SITE".equals(row.counterpartyType())
+                        || row.counterpartyCode() == null || txnDao.recordTransferLeg(txn) == 0)) {
+                errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
+                        RowErrorCode.INVALID_FORMAT.name(), "이동 번호의 방향·사업장·LOT가 기존 거래와 맞지 않음: " + row.refNo()));
                 iterator.remove();
             } else {
                 projected.put(key, next);

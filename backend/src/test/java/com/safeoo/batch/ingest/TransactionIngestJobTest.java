@@ -25,9 +25,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -45,6 +48,7 @@ import com.safeoo.support.IngestTestDb;
  * 기대 잔량은 명세 계약과 docs/samples/README.md에서 손으로 계산한 값이다.
  */
 @SpringBootTest(properties = "safeoo.ingest.chunk-size=3")
+@ExtendWith(OutputCaptureExtension.class)
 class TransactionIngestJobTest {
 
     private static final Path SAMPLES = Path.of("../docs/samples");
@@ -135,6 +139,53 @@ class TransactionIngestJobTest {
                     .containsEntry("mfg_date", java.sql.Date.valueOf("2026-12-14"))
                     .containsEntry("expiry_date", java.sql.Date.valueOf("2027-06-12"));
         }
+
+        @Test
+        @DisplayName("CSV 적재가 생산번호의 원재료 소비와 완제품 생산을 LOT 계보로 연결한다")
+        void runOnce_productionRows_createGenealogyAcrossChunks() throws Exception {
+            givenSample("inbox", "F01", F01);
+
+            ingestService.runOnce();
+
+            assertThat(jdbc.queryForList("""
+                    SELECT m.lot_no AS material_lot, p.lot_no AS product_lot, g.production_no, g.qty_used
+                    FROM lot_genealogy g
+                    JOIN lot m ON m.lot_id = g.material_lot_id
+                    JOIN lot p ON p.lot_id = g.product_lot_id
+                    ORDER BY m.lot_no
+                    """)).containsExactly(
+                    Map.of("material_lot", "M0101-20261201-01", "product_lot", "P0123-20261214-01",
+                            "production_no", "PR-F01-20261214-001", "qty_used", new BigDecimal("100.000")),
+                    Map.of("material_lot", "M0412-20261120-01", "product_lot", "P0123-20261214-01",
+                            "production_no", "PR-F01-20261214-001", "qty_used", new BigDecimal("250.000")));
+        }
+
+        @Test
+        @DisplayName("음수 재고로 거부된 생산 소비와 중복 재전달은 LOT 계보에 반영하지 않는다")
+        void runOnce_rejectedAndDuplicateProductionRows_doNotChangeGenealogy() throws Exception {
+            String original = Files.readString(SAMPLES.resolve("inbox/F01/" + F01 + ".csv"));
+            String invalid = original.replace(",250.000,KG,,,PR-F01-20261214-001",
+                    ",1250.000,KG,,,PR-F01-20261214-001");
+            givenFile("F01", F01, invalid.getBytes(StandardCharsets.UTF_8));
+
+            ingestService.runOnce();
+
+            assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error", String.class))
+                    .containsExactly("NEGATIVE_STOCK");
+            assertThat(jdbc.queryForList("""
+                    SELECT m.lot_no FROM lot_genealogy g JOIN lot m ON m.lot_id = g.material_lot_id
+                    """, String.class)).containsExactly("M0101-20261201-01");
+            assertThat(jdbc.queryForObject("SELECT qty_used FROM lot_genealogy", BigDecimal.class))
+                    .isEqualByComparingTo("100");
+
+            givenFile("F01", "F01_20261214093000_000002", invalid.getBytes(StandardCharsets.UTF_8));
+            ingestService.runOnce();
+
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM lot_genealogy", Integer.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT qty_used FROM lot_genealogy", BigDecimal.class))
+                    .isEqualByComparingTo("100");
+            invariants.assertAll();
+        }
     }
 
     @Nested
@@ -191,7 +242,7 @@ class TransactionIngestJobTest {
 
         @Test
         @DisplayName("같은 파일을 다시 받으면 DUPLICATE_FILE로 등록하지 않고 재고도 그대로다 (F02-01)")
-        void runOnce_sameFileTwice_appliedOnce() throws Exception {
+        void runOnce_sameFileTwice_appliedOnce(CapturedOutput output) throws Exception {
             // given
             givenSample("inbox", "F01", F01);
             ingestService.runOnce();
@@ -204,6 +255,8 @@ class TransactionIngestJobTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM ingest_file", Integer.class)).isEqualTo(1);
             assertThat(balances()).isEqualTo(before);
             assertThat(DATA_DIR.resolve("rejected/" + F01 + ".csv")).exists();
+            // 운영 화면에 남지 않는 거부라 로그에 기존 기록과 조치가 있어야 원인을 찾을 수 있다
+            assertThat(rejectionLog(output, F01)).contains("DUPLICATE_FILE", "상태=COMPLETED", "docker compose down -v");
             invariants.assertAll();
         }
 
@@ -312,6 +365,42 @@ class TransactionIngestJobTest {
                 assertThat(rejected).hasSize(8);   // CSV와 .done 4쌍
             }
         }
+
+        @Test
+        @DisplayName("거부 로그에 기대값과 실제값, 조치, 옮긴 폴더를 남긴다")
+        void runOnce_contractViolations_logsCauseAndAction(CapturedOutput output) throws Exception {
+            // given
+            byte[] sample = Files.readAllBytes(SAMPLES.resolve("inbox/F01/" + F01 + ".csv"));
+            givenFileWithDone("F01", "F01_20261214090000_000003", sample, 7, sha256(sample));
+            givenFileWithDone("F01", "F01_20261214090000_000004", sample, 8, "0".repeat(64));
+            byte[] bom = ("﻿" + new String(sample, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+            givenFile("F01", "F01_20261214090000_000005", bom);
+            // when
+            ingestService.runOnce();
+            // then: 샘플은 데이터 8행, .done에는 7행·0으로 채운 해시를 적었다
+            assertThat(rejectionLog(output, "F01_20261214090000_000003"))
+                    .contains("ROW_COUNT_MISMATCH", ".done rows=7, 실제 8", "시뮬레이터로 다시 생성");
+            assertThat(rejectionLog(output, "F01_20261214090000_000004"))
+                    .contains("HASH_MISMATCH", ".done 000000000000", "실제 " + sha256(sample).substring(0, 12));
+            assertThat(rejectionLog(output, "F01_20261214090000_000005")).contains("HEADER_INVALID", "BOM");
+            assertThat(rejectionLog(output, "F01_20261214090000_000003"))
+                    .contains("파일 위치: " + DATA_DIR.resolve("rejected").toAbsolutePath().normalize());
+        }
+
+        @Test
+        @DisplayName("사업장 마스터 없이 파일을 넣으면 거부하고 마스터부터 등록하라고 로그에 남긴다")
+        void runOnce_noSiteMaster_logsMasterSeedAction(CapturedOutput output) throws Exception {
+            // given: 마스터 등록 단계를 빠뜨린 경우
+            jdbc.execute("DELETE FROM site");
+            givenSample("inbox", "F01", F01);
+            // when
+            ingestService.runOnce();
+            // then
+            assertThat(jdbc.queryForObject("SELECT message FROM ingest_file", String.class))
+                    .startsWith("FILE_NAME_INVALID: 미등록 사업장: F01 (등록된 사업장 0곳)");
+            assertThat(rejectionLog(output, F01)).contains("site 테이블이 비어", "master_seed.sql");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_txn", Integer.class)).isZero();
+        }
     }
 
     @Nested
@@ -394,6 +483,30 @@ class TransactionIngestJobTest {
     }
 
     @Test
+    @DisplayName("거부된 이동 입고를 잔량에 더하지 않아 후속 납품의 음수 재고를 격리한다")
+    void runOnce_rejectedTransferIn_doesNotFundLaterDelivery() throws Exception {
+        jdbc.update("""
+                INSERT INTO transfer (shipment_no, from_site_id, to_site_id, lot_id, status)
+                SELECT 'SH-F01-20261214-0001', f.site_id, d.site_id, 999, 'IN_TRANSIT'
+                FROM site f CROSS JOIN site d WHERE f.site_code = 'F01' AND d.site_code = 'D01'
+                """);
+        givenRows("F01", F01,
+                "F01-T000000001,PRODUCTION_OUTPUT,2026-12-14T08:00:00+09:00,F01,PRODUCT,P0123,P0123-20261214-01,5,EA,,,PR-F01-20261214-001,2026-12-14,2027-06-12",
+                "F01-T000000002,TRANSFER_IN,2026-12-14T08:01:00+09:00,F01,PRODUCT,P0123,P0123-20261214-01,5,EA,SITE,D01,SH-F01-20261214-0001,,",
+                "F01-T000000003,DELIVERY,2026-12-14T08:02:00+09:00,F01,PRODUCT,P0123,P0123-20261214-01,10,EA,CUSTOMER,C0042,,,");
+
+        ingestService.runOnce();
+
+        assertThat(jdbc.queryForList("SELECT error_code FROM ingest_error ORDER BY line_no", String.class))
+                .containsExactly("INVALID_FORMAT", "NEGATIVE_STOCK");
+        assertThat(jdbc.queryForList("SELECT source_txn_id FROM inventory_txn", String.class))
+                .containsExactly("F01-T000000001");
+        assertThat(balance("F01", "P0123-20261214-01")).isEqualByComparingTo("5");
+        invariants.assertNoNegativeStock();
+        invariants.assertLedgerEqualsBalance();
+    }
+
+    @Test
     @DisplayName("지연 파일이 완료되면 순번 누락을 해소하고 최고 순번을 유지한다")
     void runOnce_lateFile_closesSequenceGap() throws Exception {
         String original = Files.readAllLines(SAMPLES.resolve("inbox/F01/" + F01 + ".csv")).get(1);
@@ -445,15 +558,33 @@ class TransactionIngestJobTest {
         jdbc.update("DELETE FROM transfer");
         LocalDateTime outAt = LocalDateTime.of(2026, 12, 20, 10, 0);
         jdbc.update("UPDATE inventory_txn SET occurred_at = ? WHERE txn_type = 'TRANSFER_OUT'", outAt);
+        long fileId = jdbc.queryForObject("SELECT file_id FROM inventory_txn WHERE txn_type = 'TRANSFER_OUT'", Long.class);
 
-        txnDao.reconcileTransfers(outAt.plusHours(48));
+        txnDao.reconcileTransfers(outAt.plusHours(48), List.of(fileId));
         assertThat(jdbc.queryForMap("SELECT status, qty_out FROM transfer"))
                 .containsEntry("status", "IN_TRANSIT");
         assertThat(jdbc.queryForObject("SELECT qty_out FROM transfer", BigDecimal.class))
                 .isEqualByComparingTo("300");
 
-        txnDao.reconcileTransfers(outAt.plusHours(48).plusNanos(1_000));
+        assertThat(txnDao.reconcileTransfers(outAt.plusHours(48))).isZero();
+        assertThat(txnDao.reconcileTransfers(outAt.plusHours(48).plusNanos(1_000))).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM transfer", String.class)).isEqualTo("OVERDUE");
+        assertThat(txnDao.reconcileTransfers(outAt.plusHours(49), List.of(fileId))).isZero();
+        invariants.assertAll();
+    }
+
+    @Test
+    @DisplayName("새 파일이 없는 스캔도 48시간을 넘긴 이동만 OVERDUE로 갱신한다")
+    void runOnce_withoutNewFile_marksOnlyDueTransfer() throws Exception {
+        givenSample("inbox", "F01", F01);
+        ingestService.runOnce();
+        jdbc.update("UPDATE transfer SET status = 'IN_TRANSIT'");
+
+        RunResult result = ingestService.runOnce();
+
+        assertThat(result.files()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT status FROM transfer", String.class)).isEqualTo("OVERDUE");
+        assertThat(txnDao.reconcileTransfers(LocalDateTime.now())).isZero();
         invariants.assertAll();
     }
 
@@ -517,5 +648,13 @@ class TransactionIngestJobTest {
 
     private Map<String, Object> fileRow(String name) {
         return jdbc.queryForMap("SELECT * FROM ingest_file WHERE file_name = ?", name + ".csv");
+    }
+
+    /** 이 파일의 마지막 거부 로그 한 줄. 없으면 빈 문자열 */
+    private static String rejectionLog(CapturedOutput output, String fileName) {
+        return output.getAll().lines()
+                .filter(line -> line.contains(fileName) && (line.contains("파일 거부") || line.contains("파일 미등록")))
+                .reduce((first, last) -> last)
+                .orElse("");
     }
 }

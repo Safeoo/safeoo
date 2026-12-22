@@ -480,3 +480,30 @@
 - 공고 목록 API(F05-02, 찬솔)가 아직 없다. 목록을 만들 때 신규 공고·검토 대기를 이 카드(`OpsDashboardMapper`)와 같은 조건으로 세야 카드 = 목록 total이 된다. 쿼리 이름은 §10.2대로 `firstSeenFrom`·`firstSeenTo`(ISO-8601, +09:00)와 `candidateStatus=PENDING`
 - `match_candidate`에 생성 시각이 없어, 수동 추가 후보(F06-05)가 생긴 시각은 검토 대기 기준 시각에 반영되지 않는다. 필요하면 `created_at` 추가를 공통 DB 변경으로 제안
 - 재고 요약 카드는 행 수만 보여 준다. §9.1의 "재고 수량 합계"(EA·KG) 별도 지표는 넣지 않았다
+
+## 2026-12-21 · 거부 파일 사유 로그
+
+### 구현
+- `FileScanTasklet`: 파일을 거부할 때마다 WARN 한 줄에 사유(기대값·실제값), 조치, 옮긴 폴더(절대 경로)를 남긴다
+  - 형식: `파일 거부|파일 미등록 {코드} {파일명} | 사유: … | 조치: … | 파일 위치: …`
+  - 중복·충돌: 기존 `file_id`와 상태(충돌이면 두 해시 앞 12자). 행 수: `.done`과 실제. 해시: 두 해시 앞 12자. 헤더: 실제 첫 줄(160자까지). 사업장: 등록된 사업장 수
+- `RejectionAction`: 거부 원인별 조치 문장. 시연 준비에서 나온 원인으로 나눈다
+  - DUPLICATE_FILE: 이미 적재 완료 → DB 초기화 후 넣기 / 적재가 끝나지 않음(RECEIVED·PROCESSING·FAILED) → Job 이력에서 앞선 실패 확인
+  - 미등록 사업장: 사업장 0곳 → 마스터 먼저 등록 / 있으면 → 폴더 이름 확인
+  - 헤더: UTF-8 BOM이면 엑셀 등으로 저장한 것 / 아니면 컬럼 순서
+  - 행 수·해시·`.done` 형식: 생성 뒤 파일이 바뀜 → 시뮬레이터로 다시 생성
+
+### 결정과 이유
+- 팀원 PC에서 같은 순서로 해도 파일이 계속 `rejected/`로 가는데, 로그가 `파일 거부 HASH_MISMATCH x.csv: .done sha256과 실제 해시가 다름`뿐이라 원인을 찾지 못했다. 특히 DUPLICATE_FILE·FILE_CONFLICT는 `ingest_file`에 행을 만들지 않아 운영 화면에도 남지 않고 로그가 유일한 기록이다
+- 조치 문장은 로그에만 둔다. `ingest_file.message`(운영 화면, VARCHAR(500))에는 기존 `코드: 사유` 형식을 유지하고 사유만 자세히 했다. 화면에서는 사유를 보고, 할 일은 터미널 로그에서 본다
+- `rejected/`에 사유 파일(`.reason`)을 함께 두는 안은 하지 않았다. 폴더 계약(§7.1)에 없는 파일이 생긴다. 필요하면 별도로 제안
+
+### 검증
+- `RejectionActionTest` 8개(Spring 없음), `TransactionIngestJobTest`에 2개 추가하고 1개 보강(로그를 `OutputCaptureExtension`으로 확인)
+  - 중복: `상태=COMPLETED`와 DB 초기화 안내 / 계약 위반: `.done rows=7, 실제 8`, 해시 앞 12자, BOM, 옮긴 폴더 / 마스터 없음: `등록된 사업장 0곳`과 마스터 등록 안내
+- 로그에서 조치를 빼면 로그 테스트 3개가 실패하는 것을 확인하고 되돌림
+- `./gradlew test` 326개 통과. 로컬 시연 데이터를 지우지 않도록 같은 컨테이너에 `safeoo_test` DB를 만들고 `DB_NAME=safeoo_test`로 실행
+
+### 미해결
+- ⑪(`feat/chansol-ingest-recovery`)이 merge되면 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED)은 DUPLICATE_FILE로 옮기지 않는다. 그때 `RejectionAction.duplicate`의 해당 분기는 쓰이지 않게 되니 함께 정리한다
+- 테스트가 로컬 Docker DB의 업무 테이블을 비운다(`IngestTestDb`). 시연 데이터가 있을 때는 `DB_NAME=safeoo_test`로 돌린다. AGENTS.md §7에 적을지는 팀과 정한다

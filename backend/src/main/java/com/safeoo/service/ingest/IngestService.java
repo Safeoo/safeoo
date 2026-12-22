@@ -104,7 +104,7 @@ public class IngestService {
             }
             runs.add(new FileRun(fileId, ingest(params)));
         }
-        txnDao.reconcileTransfers(LocalDateTime.now(clock));
+        txnDao.reconcileTransfers(LocalDateTime.now(clock), runs.stream().map(FileRun::fileId).toList());
         return new RunResult(scan.getStatus(), runs);
     }
 

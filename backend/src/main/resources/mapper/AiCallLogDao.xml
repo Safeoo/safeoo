@@ -4,10 +4,19 @@
 
     <insert id="insert">
         INSERT INTO ai_call_log (purpose, prompt_id, prompt_version, model, ref_type, ref_id, request_json,
-                                 response_json, latency_ms, status, error, created_at)
+                                 response_json, tool_calls, latency_ms, status, error, created_at)
         VALUES (#{purpose}, #{promptId}, #{promptVersion,jdbcType=VARCHAR}, #{model,jdbcType=VARCHAR}, #{refType},
                 #{refId,jdbcType=BIGINT}, CAST(#{requestJson,jdbcType=VARCHAR} AS jsonb),
-                CAST(#{responseJson,jdbcType=VARCHAR} AS jsonb), #{latencyMs,jdbcType=INTEGER}, #{status},
+                CAST(#{responseJson,jdbcType=VARCHAR} AS jsonb), CAST(#{toolCallsJson,jdbcType=VARCHAR} AS jsonb),
+                #{latencyMs,jdbcType=INTEGER}, #{status},
                 #{error,jdbcType=VARCHAR}, LOCALTIMESTAMP)
     </insert>
+
+    <select id="countNoticeFailures" resultType="int">
+        SELECT count(*)
+        FROM ai_call_log l
+        JOIN recall_notice n ON n.notice_id = l.ref_id
+        WHERE l.purpose = #{purpose} AND l.ref_type = 'NOTICE' AND l.ref_id = #{noticeId}
+          AND l.status = 'FAILED' AND l.created_at &gt;= n.last_changed_at
+    </select>
 </mapper>

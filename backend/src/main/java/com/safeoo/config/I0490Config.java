@@ -1,5 +1,7 @@
 package com.safeoo.config;
 
+import java.nio.file.Path;
+
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,7 +22,7 @@ public class I0490Config {
     @Bean
     I0490Client i0490Client(I0490Properties properties) {
         if (properties.mode() == I0490Properties.Mode.FIXTURE) {
-            return new FixtureI0490Client(properties.fixturePath(), properties.fixtureCase(), JsonMapper.builder().build());
+            return new FixtureI0490Client(Path.of(properties.fixturePath()), properties.fixtureCase(), JsonMapper.builder().build());
         }
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(properties.connectTimeout());
