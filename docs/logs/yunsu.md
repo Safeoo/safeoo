@@ -507,3 +507,34 @@
 ### 미해결
 - ⑪(`feat/chansol-ingest-recovery`)이 merge되면 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED)은 DUPLICATE_FILE로 옮기지 않는다. 그때 `RejectionAction.duplicate`의 해당 분기는 쓰이지 않게 되니 함께 정리한다
 - 테스트가 로컬 Docker DB의 업무 테이블을 비운다(`IngestTestDb`). 시연 데이터가 있을 때는 `DB_NAME=safeoo_test`로 돌린다. AGENTS.md §7에 적을지는 팀과 정한다
+
+## 2026-12-22 · ⑮ AWS 배포 인프라(Terraform)와 배포 스크립트
+
+### 구현
+- `infra/terraform/`: VPC(AZ a·c, public·private), Internal ALB, 앱 EC2(c6i.large), 부하 발생기 EC2(c6i.large), RDS PostgreSQL 18(db.m7g.large, Single-AZ, AZ a 고정), S3 2개(프론트, 산출물), CloudFront(VPC origin, OAC, SPA Function), CloudWatch 대시보드, Budgets(이메일 넣을 때만). 설계는 `docs/infra/ARCHITECTURE.md`(PR #42)
+- `infra/scripts/`: `deploy-backend.sh`, `deploy-frontend.sh`, `load-data.sh start|status|finish`, `run-loadtest.sh`. SSH 없이 SSM으로 원격 실행
+- `infra/cloudwatch/agent-config.json`: EC2 메모리 지표
+
+### 결정과 이유
+- 비밀값은 Terraform state 밖에 둔다. RDS 마스터는 RDS가 Secrets Manager에서 관리, 앱 비밀값 두 개(`/safeoo/app/db-password`, `/safeoo/app/demo-user-password`)는 CLI로 Parameter Store에 직접 만든다. 이 값은 destroy해도 남는다
+- AWS에서 I0490은 `http` 모드(키 없음). 공고 수집 자동 스케줄이 없어 측정 중 외부 호출이 없다. `fixture` 모드는 저장소의 `fixtures/` 폴더가 필요해 쓰지 않는다
+- RDS는 메이저 버전 `18`만 지정 → AWS 기본 마이너 18.3이 생성됨
+
+### 검증 (2026-12-22, 실제 AWS)
+- `terraform apply` 55개 생성, 앱 DB 계정 생성, 백엔드·프론트 배포, ALB 헬스 통과
+- CloudFront 경유: 화면 경로 새로고침 200(`index.html`), 로그인 전·없는 API는 401 JSON, CSRF 204 → 로그인 200, 재고·대시보드·최신성·추적 API 200(0.05~0.15초), `JSESSIONID`·`AWSALB` 쿠키 유지
+- 실제 배포에서 잡은 문제: terraform에 Git Bash 경로가 넘어감, SSM 결과 대기 무한 루프, S3에 JS가 `text/plain`으로 올라감, I0490 fixture 파일 없음 → 모두 수정
+- 같은 날 `terraform destroy`로 전부 삭제(데이터 적재 전이라 스냅샷 없음)
+
+### 다음 작업 (다른 PC에서 이어서)
+1. 준비: JDK 17, Node 22, Python, Git Bash, Terraform 1.9+, AWS CLI v2, Session Manager 플러그인, (로컬 검증용) k6·Docker. `aws configure`(서울 `ap-northeast-2`). AWS CLI·terraform이 PATH에 없으면 스크립트 실행 전에 `export TERRAFORM=<terraform.exe 경로>`와 PATH에 AWS CLI 폴더 추가
+2. `infra/terraform`: `cp terraform.tfvars.example terraform.tfvars`(Budgets 이메일), `terraform init` → `plan` → `apply`(약 15분, 이후 시간당 약 $0.46)
+3. 앱 DB 계정 생성(`infra/terraform/README.md` §3) → `infra/scripts/deploy-backend.sh` → `deploy-frontend.sh` → CloudFront 주소로 로그인 확인
+4. 데이터: `python simulator/generate_bulk.py --rows 1000000 --out data/load/staging` → `infra/scripts/load-data.sh start` → `status`로 진행 확인 → `finish`(정합성) → RDS 스냅샷(`safeoo-load-1m`)
+5. 측정: PR #43(k6)이 merge된 뒤 rebase. `run-loadtest.sh smoke` → `run-loadtest.sh load cloudfront MAX_VUS=150 RAMP=3m HOLD=0s`(탐색) → 본 측정 → `docs/evidence/perf/02-aws-baseline.md`
+6. 끝나면 `terraform destroy`. 다음에는 `db_snapshot_identifier = "safeoo-load-1m"`로 복원
+
+### 미해결
+- PR #42(설계), #43(k6) 리뷰 중. 이 브랜치는 둘이 merge된 뒤 rebase해서 PR
+- `load-data.sh`, `run-loadtest.sh`는 실제 AWS에서 아직 실행하지 않았다(가짜 명령으로 원격 스크립트 문법만 확인)
+- 앱 내부 지표(Micrometer → CloudWatch)는 백엔드 변경이라 팀 공유 후 별도 브랜치
