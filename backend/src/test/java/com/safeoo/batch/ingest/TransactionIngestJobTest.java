@@ -131,6 +131,26 @@ class TransactionIngestJobTest {
                     .containsEntry("mfg_date", java.sql.Date.valueOf("2026-12-14"))
                     .containsEntry("expiry_date", java.sql.Date.valueOf("2027-06-12"));
         }
+
+        @Test
+        @DisplayName("CSV 적재가 생산번호의 원재료 소비와 완제품 생산을 LOT 계보로 연결한다")
+        void runOnce_productionRows_createGenealogyAcrossChunks() throws Exception {
+            givenSample("inbox", "F01", F01);
+
+            ingestService.runOnce();
+
+            assertThat(jdbc.queryForList("""
+                    SELECT m.lot_no AS material_lot, p.lot_no AS product_lot, g.production_no, g.qty_used
+                    FROM lot_genealogy g
+                    JOIN lot m ON m.lot_id = g.material_lot_id
+                    JOIN lot p ON p.lot_id = g.product_lot_id
+                    ORDER BY m.lot_no
+                    """)).containsExactly(
+                    Map.of("material_lot", "M0101-20261201-01", "product_lot", "P0123-20261214-01",
+                            "production_no", "PR-F01-20261214-001", "qty_used", new BigDecimal("100.000")),
+                    Map.of("material_lot", "M0412-20261120-01", "product_lot", "P0123-20261214-01",
+                            "production_no", "PR-F01-20261214-001", "qty_used", new BigDecimal("250.000")));
+        }
     }
 
     @Nested

@@ -23,8 +23,10 @@ import com.safeoo.dao.IngestTxnDao.InsertedTxn;
 import com.safeoo.dao.IngestTxnDao.LotId;
 import com.safeoo.dao.IngestTxnDao.LotKey;
 import com.safeoo.dao.IngestTxnDao.NewLot;
+import com.safeoo.dao.IngestTxnDao.ProductionKey;
 import com.safeoo.dao.IngestTxnDao.TxnInsert;
 import com.safeoo.domain.ingest.RowErrorCode;
+import com.safeoo.domain.ingest.TxnType;
 
 /**
  * 거래 적재 Writer (F02-03, F02-04, PROJECT_SPEC §10.3). chunk 하나가 한 트랜잭션이다.
@@ -78,6 +80,16 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
         List<InsertedTxn> inserted = inserts.isEmpty() ? List.of() : txnDao.insertTxns(inserts);
         if (!inserted.isEmpty()) {
             txnDao.upsertBalances(sumBySiteAndLot(inserted));
+        }
+        Set<ProductionKey> productionKeys = new LinkedHashSet<>();
+        for (TxnInsert txn : inserts) {
+            if (TxnType.PRODUCTION_CONSUME.name().equals(txn.txnType())
+                    || TxnType.PRODUCTION_OUTPUT.name().equals(txn.txnType())) {
+                productionKeys.add(new ProductionKey(txn.siteId(), txn.refNo()));
+            }
+        }
+        if (!productionKeys.isEmpty()) {
+            txnDao.refreshGenealogy(List.copyOf(productionKeys));
         }
         count(inserted.size(), inserts.size() - inserted.size());
     }
