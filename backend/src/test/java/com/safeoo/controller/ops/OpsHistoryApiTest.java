@@ -46,7 +46,7 @@ import com.safeoo.support.IngestTestDb;
 
 /**
  * 운영 조회 API 통합 테스트 (F07-02, 실제 PostgreSQL). 이력은 손으로 넣지 않고 실제 적재 Job을 돌려 만든다.
- * 정상 샘플 F01은 8행, 오류 샘플 F02는 16행(단독으로 적재하면 정상 4, 중복 1, 오류 11)이다.
+ * 정상 샘플 F01은 8행, 오류 샘플 F02는 16행(단독으로 적재하면 정상 3, 중복 0, 오류 13)이다.
  * chunk를 3으로 줄여 파일 하나가 여러 chunk로 나뉘게 한다(재시작 테스트가 중간 chunk에서 실패시킨다).
  */
 @SpringBootTest(properties = "safeoo.ingest.chunk-size=3")
@@ -144,10 +144,10 @@ class OpsHistoryApiTest {
         givenSample("F02", F02_INVALID);
         // when
         ingestService.runOnce();
-        // then: 실행의 skip 수에는 Writer가 격리한 행(미등록 LOT)이 빠지고, 파일 누적 오류는 11이다
+        // then: 실행의 skip 수에는 Writer가 격리한 행이 빠지고, 파일 누적 오류는 13이다
         getOk("/api/ops/jobs?name=transactionIngestJob")
-                .andExpect(jsonPath("$.content[0].skipCount").value(11 - writerIsolatedRows()))
-                .andExpect(jsonPath("$.content[0].fileErrorRows").value(11));
+                .andExpect(jsonPath("$.content[0].skipCount").value(13 - writerIsolatedRows()))
+                .andExpect(jsonPath("$.content[0].fileErrorRows").value(13));
         Map<String, Object> file = jdbc.queryForMap(
                 "SELECT file_id, job_execution_id FROM ingest_file WHERE file_name LIKE 'F02%'");
         getOk("/api/ops/files?jobExecutionId=" + file.get("job_execution_id"))
@@ -155,17 +155,17 @@ class OpsHistoryApiTest {
                 .andExpect(jsonPath("$.content[0].siteCode").value("F02"))
                 .andExpect(jsonPath("$.content[0].status").value("COMPLETED_WITH_ERRORS"))
                 .andExpect(jsonPath("$.content[0].totalRows").value(16))
-                .andExpect(jsonPath("$.content[0].okRows").value(4))
-                .andExpect(jsonPath("$.content[0].dupRows").value(1))
-                .andExpect(jsonPath("$.content[0].errorRows").value(11));
-        getOk("/api/ops/files/" + file.get("file_id")).andExpect(jsonPath("$.errorRows").value(11));
+                .andExpect(jsonPath("$.content[0].okRows").value(3))
+                .andExpect(jsonPath("$.content[0].dupRows").value(0))
+                .andExpect(jsonPath("$.content[0].errorRows").value(13));
+        getOk("/api/ops/files/" + file.get("file_id")).andExpect(jsonPath("$.errorRows").value(13));
         String body = getOk("/api/ops/errors?status=OPEN&fileId=" + file.get("file_id"))
-                .andExpect(jsonPath("$.total").value(11))
+                .andExpect(jsonPath("$.total").value(13))
                 .andExpect(jsonPath("$.content[0].errorCode").isNotEmpty())
                 .andExpect(jsonPath("$.content[0].rawLine").isNotEmpty())
                 .andReturn().getResponse().getContentAsString();
         List<Integer> lines = JsonPath.read(body, "$.content[*].lineNo");
-        assertThat(lines).hasSize(11).isSorted();
+        assertThat(lines).hasSize(13).isSorted();
         getOk("/api/ops/errors?status=IGNORED").andExpect(jsonPath("$.total").value(0));
     }
 
@@ -238,9 +238,12 @@ class OpsHistoryApiTest {
         getOk("/api/ops/jobs").andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.content", hasSize(0)));
     }
 
-    /** Writer가 격리한 행(미등록 LOT). Batch skip이 아니라 Writer가 직접 ingest_error에 남긴다 */
+    /** Writer가 직접 격리한 거래(미등록 LOT·음수 잔량·내용 충돌). Batch skip에는 포함되지 않는다 */
     private int writerIsolatedRows() {
-        return jdbc.queryForObject("SELECT count(*) FROM ingest_error WHERE message LIKE '미등록 LOT:%'", Integer.class);
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM ingest_error
+                WHERE message LIKE '미등록 LOT:%' OR error_code IN ('NEGATIVE_STOCK', 'TXN_CONFLICT')
+                """, Integer.class);
     }
 
     private ResultActions getOk(String path) throws Exception {

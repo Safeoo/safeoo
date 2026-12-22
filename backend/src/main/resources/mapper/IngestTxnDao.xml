@@ -19,6 +19,41 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="storedTxn" type="com.safeoo.dao.IngestTxnDao$StoredTxn">
+        <constructor>
+            <arg column="site_id" javaType="_int"/>
+            <arg column="source_txn_id" javaType="string"/>
+            <arg column="content_hash" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="storedBalance" type="com.safeoo.dao.IngestTxnDao$StoredBalance">
+        <constructor>
+            <arg column="site_id" javaType="_int"/>
+            <arg column="lot_id" javaType="_long"/>
+            <arg column="qty" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockSites" resultType="_int" useCache="false" flushCache="true">
+        SELECT site_id FROM site
+        WHERE site_id IN
+        <foreach collection="siteIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY site_id
+        FOR NO KEY UPDATE
+    </select>
+
+    <select id="findExistingTxns" resultMap="storedTxn" useCache="false" flushCache="true">
+        SELECT site_id, source_txn_id, content_hash
+        FROM inventory_txn
+        WHERE (site_id, source_txn_id) IN
+        <foreach collection="keys" item="k" open="(" separator="," close=")">
+            (#{k.siteId}, #{k.sourceTxnId})
+        </foreach>
+    </select>
+
     <insert id="insertLots">
         INSERT INTO lot (item_id, lot_no, origin_site_id, mfg_date, expiry_date)
         VALUES
@@ -37,6 +72,76 @@
         </foreach>
     </select>
 
+    <select id="findBalances" resultMap="storedBalance" useCache="false" flushCache="true">
+        SELECT site_id, lot_id, qty
+        FROM inventory_balance
+        WHERE (site_id, lot_id) IN
+        <foreach collection="keys" item="k" open="(" separator="," close=")">
+            (#{k.siteId}, #{k.lotId})
+        </foreach>
+        ORDER BY site_id, lot_id
+        FOR UPDATE
+    </select>
+
+    <insert id="reconcileTransfers" flushCache="true">
+        WITH changed_shipments AS (
+            SELECT shipment_no FROM transfer
+            WHERE status = 'IN_TRANSIT' AND out_at &lt; #{reconciledAt} - INTERVAL '48 hours'
+            <if test="fileIds != null and !fileIds.isEmpty()">
+                UNION
+                SELECT DISTINCT ref_no AS shipment_no FROM inventory_txn
+                WHERE file_id IN
+                <foreach collection="fileIds" item="fileId" open="(" separator="," close=")">#{fileId}</foreach>
+                  AND txn_type IN ('TRANSFER_OUT', 'TRANSFER_IN') AND ref_no IS NOT NULL
+            </if>
+        ), legs AS (
+            SELECT t.ref_no AS shipment_no, t.lot_id, t.txn_type, t.site_id,
+                   peer.site_id AS peer_site_id, t.qty_delta, t.occurred_at
+            FROM changed_shipments changed JOIN inventory_txn t ON t.ref_no = changed.shipment_no
+            LEFT JOIN site peer ON peer.site_code = t.counterparty_code
+            WHERE t.txn_type IN ('TRANSFER_OUT', 'TRANSFER_IN') AND t.ref_no IS NOT NULL
+        ), expected AS (
+            SELECT shipment_no, MIN(lot_id) AS lot_id,
+                   MIN(CASE WHEN txn_type = 'TRANSFER_OUT' THEN site_id ELSE peer_site_id END) AS from_site_id,
+                   MIN(CASE WHEN txn_type = 'TRANSFER_OUT' THEN peer_site_id ELSE site_id END) AS to_site_id,
+                   COUNT(*) FILTER (WHERE txn_type = 'TRANSFER_OUT') AS outs,
+                   COUNT(*) FILTER (WHERE txn_type = 'TRANSFER_IN') AS ins,
+                   COUNT(DISTINCT lot_id) AS lot_count,
+                   COUNT(DISTINCT CASE WHEN txn_type = 'TRANSFER_OUT' THEN site_id ELSE peer_site_id END) AS from_count,
+                   COUNT(DISTINCT CASE WHEN txn_type = 'TRANSFER_OUT' THEN peer_site_id ELSE site_id END) AS to_count,
+                   COUNT(*) FILTER (WHERE peer_site_id IS NULL) AS missing_peer,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_OUT' THEN -qty_delta END) AS qty_out,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_IN' THEN qty_delta END) AS qty_in,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_OUT' THEN occurred_at END) AS out_at,
+                   MAX(CASE WHEN txn_type = 'TRANSFER_IN' THEN occurred_at END) AS in_at
+            FROM legs
+            GROUP BY shipment_no
+        )
+        INSERT INTO transfer (shipment_no, from_site_id, to_site_id, lot_id, qty_out, qty_in, out_at, in_at, status)
+        SELECT shipment_no, from_site_id, to_site_id, lot_id, qty_out, qty_in, out_at, in_at,
+               CASE WHEN outs = 0 THEN 'IN_BEFORE_OUT'
+                    WHEN ins = 0 AND #{reconciledAt} > out_at + INTERVAL '48 hours' THEN 'OVERDUE'
+                    WHEN ins = 0 THEN 'IN_TRANSIT'
+                    WHEN qty_out = qty_in THEN 'RECEIVED'
+                    ELSE 'MISMATCH' END
+        FROM expected
+        WHERE outs &lt;= 1 AND ins &lt;= 1 AND lot_count = 1 AND from_count = 1 AND to_count = 1 AND missing_peer = 0
+        ON CONFLICT (shipment_no) DO UPDATE
+        SET from_site_id = EXCLUDED.from_site_id,
+            to_site_id = EXCLUDED.to_site_id,
+            lot_id = EXCLUDED.lot_id,
+            qty_out = EXCLUDED.qty_out,
+            qty_in = EXCLUDED.qty_in,
+            out_at = EXCLUDED.out_at,
+            in_at = EXCLUDED.in_at,
+            status = EXCLUDED.status
+        WHERE (transfer.from_site_id, transfer.to_site_id, transfer.lot_id, transfer.qty_out,
+               transfer.qty_in, transfer.out_at, transfer.in_at, transfer.status)
+          IS DISTINCT FROM
+              (EXCLUDED.from_site_id, EXCLUDED.to_site_id, EXCLUDED.lot_id, EXCLUDED.qty_out,
+               EXCLUDED.qty_in, EXCLUDED.out_at, EXCLUDED.in_at, EXCLUDED.status)
+    </insert>
+
     <!-- INSERT … RETURNING은 결과 행이 있어 select로 실행한다. 캐시를 쓰면 안 된다 -->
     <select id="insertTxns" resultMap="insertedTxn" flushCache="true" useCache="false">
         INSERT INTO inventory_txn (site_id, source_txn_id, txn_type, lot_id, qty_delta, counterparty_type,
@@ -51,6 +156,28 @@
         RETURNING txn_id, site_id, lot_id, qty_delta
     </select>
 
+    <insert id="recordTransferLeg">
+        INSERT INTO transfer (shipment_no, from_site_id, to_site_id, lot_id, qty_out, qty_in, out_at, in_at, status)
+        SELECT #{refNo}, #{siteId}, peer.site_id, #{lotId}, -#{qtyDelta}, NULL, #{occurredAt}, NULL, 'IN_TRANSIT'
+        FROM site peer WHERE peer.site_code = #{counterpartyCode} AND #{txnType} = 'TRANSFER_OUT'
+        UNION ALL
+        SELECT #{refNo}, peer.site_id, #{siteId}, #{lotId}, NULL, #{qtyDelta}, NULL, #{occurredAt}, 'IN_BEFORE_OUT'
+        FROM site peer WHERE peer.site_code = #{counterpartyCode} AND #{txnType} = 'TRANSFER_IN'
+        ON CONFLICT (shipment_no) DO UPDATE
+        SET qty_out = COALESCE(transfer.qty_out, EXCLUDED.qty_out),
+            qty_in = COALESCE(transfer.qty_in, EXCLUDED.qty_in),
+            out_at = COALESCE(transfer.out_at, EXCLUDED.out_at),
+            in_at = COALESCE(transfer.in_at, EXCLUDED.in_at),
+            status = CASE WHEN COALESCE(transfer.qty_out, EXCLUDED.qty_out)
+                             = COALESCE(transfer.qty_in, EXCLUDED.qty_in) THEN 'RECEIVED'
+                          ELSE 'MISMATCH' END
+        WHERE transfer.from_site_id = EXCLUDED.from_site_id
+          AND transfer.to_site_id = EXCLUDED.to_site_id
+          AND transfer.lot_id = EXCLUDED.lot_id
+          AND (transfer.qty_out IS NULL OR EXCLUDED.qty_out IS NULL)
+          AND (transfer.qty_in IS NULL OR EXCLUDED.qty_in IS NULL)
+    </insert>
+
     <insert id="upsertBalances">
         INSERT INTO inventory_balance (site_id, lot_id, qty, last_txn_id, updated_at)
         VALUES
@@ -61,5 +188,30 @@
         SET qty = inventory_balance.qty + EXCLUDED.qty,
             last_txn_id = GREATEST(inventory_balance.last_txn_id, EXCLUDED.last_txn_id),
             updated_at = EXCLUDED.updated_at
+    </insert>
+
+    <insert id="refreshGenealogy">
+        WITH production_keys(site_id, production_no) AS (
+            VALUES
+            <foreach collection="keys" item="k" separator=",">
+                (#{k.siteId}, #{k.productionNo})
+            </foreach>
+        ), outputs AS (
+            SELECT DISTINCT t.site_id, t.ref_no, t.lot_id
+            FROM inventory_txn t JOIN production_keys k
+              ON k.site_id = t.site_id AND k.production_no = t.ref_no
+            WHERE t.txn_type = 'PRODUCTION_OUTPUT'
+        ), consumes AS (
+            SELECT t.site_id, t.ref_no, t.lot_id, SUM(-t.qty_delta) AS qty_used
+            FROM inventory_txn t JOIN production_keys k
+              ON k.site_id = t.site_id AND k.production_no = t.ref_no
+            WHERE t.txn_type = 'PRODUCTION_CONSUME'
+            GROUP BY t.site_id, t.ref_no, t.lot_id
+        )
+        INSERT INTO lot_genealogy (product_lot_id, material_lot_id, production_no, site_id, qty_used)
+        SELECT o.lot_id, c.lot_id, o.ref_no, o.site_id, c.qty_used
+        FROM outputs o JOIN consumes c ON c.site_id = o.site_id AND c.ref_no = o.ref_no
+        ON CONFLICT (product_lot_id, material_lot_id, production_no) DO UPDATE
+        SET site_id = EXCLUDED.site_id, qty_used = EXCLUDED.qty_used
     </insert>
 </mapper>

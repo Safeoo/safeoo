@@ -163,6 +163,20 @@ public class RecallCaseDao {
                                   AND t.target_type = 'SITE' AND t.target_code = s.site_code AND t.lot_id = b.lot_id)
                 """, caseId, caseId, caseId);
         jdbc.update("""
+                UPDATE recall_case_target existing SET shipped_qty = GREATEST(0, net.shipped_qty)
+                FROM (
+                    SELECT t.lot_id, t.counterparty_code, -SUM(t.qty_delta) AS shipped_qty
+                    FROM recall_case_lot l JOIN inventory_txn t ON t.lot_id = l.lot_id
+                    JOIN customer c ON c.customer_code = t.counterparty_code
+                    WHERE l.case_id = ? AND l.selected AND t.txn_type IN ('DELIVERY','RETURN')
+                      AND t.counterparty_type = 'CUSTOMER'
+                    GROUP BY t.lot_id, t.counterparty_code
+                ) net
+                WHERE existing.case_id = ? AND existing.target_type = 'CUSTOMER'
+                  AND existing.lot_id = net.lot_id AND existing.target_code = net.counterparty_code
+                  AND existing.shipped_qty IS DISTINCT FROM GREATEST(0, net.shipped_qty)
+                """, caseId, caseId);
+        jdbc.update("""
                 INSERT INTO recall_case_target(case_id, target_type, target_code, lot_id, shipped_qty, status)
                 SELECT ?, 'CUSTOMER', t.counterparty_code, t.lot_id, -SUM(t.qty_delta), 'OPEN'
                 FROM recall_case_lot l JOIN inventory_txn t ON t.lot_id = l.lot_id

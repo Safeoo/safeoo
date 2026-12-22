@@ -1,7 +1,9 @@
 package com.safeoo.batch.ingest;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -19,22 +21,27 @@ import com.safeoo.dao.IngestErrorDao;
 import com.safeoo.dao.IngestErrorDao.NewIngestError;
 import com.safeoo.dao.IngestTxnDao;
 import com.safeoo.dao.IngestTxnDao.BalanceDelta;
+import com.safeoo.dao.IngestTxnDao.BalanceKey;
 import com.safeoo.dao.IngestTxnDao.InsertedTxn;
 import com.safeoo.dao.IngestTxnDao.LotId;
 import com.safeoo.dao.IngestTxnDao.LotKey;
 import com.safeoo.dao.IngestTxnDao.NewLot;
+import com.safeoo.dao.IngestTxnDao.ProductionKey;
+import com.safeoo.dao.IngestTxnDao.StoredBalance;
 import com.safeoo.dao.IngestTxnDao.TxnInsert;
+import com.safeoo.dao.IngestTxnDao.TxnKey;
 import com.safeoo.domain.ingest.RowErrorCode;
+import com.safeoo.domain.ingest.TxnType;
 
 /**
  * 거래 적재 Writer (F02-03, F02-04, PROJECT_SPEC §10.3). chunk 하나가 한 트랜잭션이다.
  * <ol>
+ *   <li>기존 원장과 청크 내부에서 같은 거래 ID의 내용 해시를 비교해 중복과 충돌을 구분한다</li>
  *   <li>LOT: 새 LOT를 만드는 유형(입고·생산)의 LOT를 먼저 만들고, chunk의 LOT ID를 한 번에 찾는다</li>
  *   <li>원장: {@code INSERT … ON CONFLICT DO NOTHING RETURNING}. 돌려받은 행만 새 거래다</li>
  *   <li>잔량: 새 거래만 (site, lot)별로 합산해 UPSERT. 원장과 같은 트랜잭션이라 둘 중 하나만 반영되는 일이 없다</li>
  * </ol>
- * ⑩에서 1과 2 사이에 판정 단계(TXN_CONFLICT 내용 비교, NEGATIVE_STOCK 잔량 누적)가 들어간다.
- * 원장에 이미 있는 거래 ID는 지금은 중복(dup_rows)으로만 센다.
+ * 기존 잔량과 청크 내 선행 거래를 반영해 음수 잔량 행은 원장 반영 전에 격리한다.
  */
 public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
 
@@ -60,10 +67,35 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
 
     @Override
     public void write(Chunk<? extends ValidTxn> chunk) {
-        List<? extends ValidTxn> items = chunk.getItems();
+        if (chunk.isEmpty()) {
+            return;
+        }
+
+        List<? extends ValidTxn> rows = chunk.getItems();
+        txnDao.lockSites(rows.stream().map(ValidTxn::siteId).distinct().toList());
+        var keys = rows.stream().map(TxnWriter::txnKey).distinct().toList();
+        Map<TxnKey, String> knownHashes = new HashMap<>();
+        for (var stored : txnDao.findExistingTxns(keys)) {
+            knownHashes.put(new TxnKey(stored.siteId(), stored.sourceTxnId()), stored.contentHash());
+        }
+
+        List<ValidTxn> items = new ArrayList<>(rows.size());
+        int duplicates = 0;
+        for (ValidTxn row : rows) {
+            String previous = knownHashes.putIfAbsent(txnKey(row), row.contentHash());
+            if (previous == null) {
+                items.add(row);
+            } else if (previous.equals(row.contentHash())) {
+                duplicates++;
+            } else {
+                errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
+                        RowErrorCode.TXN_CONFLICT.name(), "기존 거래와 내용이 다름: " + row.sourceTxnId()));
+            }
+        }
+
         Map<LotKey, Long> lotIds = resolveLots(items);
 
-        List<TxnInsert> inserts = new ArrayList<>(items.size());
+        Map<ValidTxn, TxnInsert> candidates = new LinkedHashMap<>();
         for (ValidTxn txn : items) {
             Long lotId = lotIds.get(new LotKey(txn.itemId(), txn.lotNo()));
             if (lotId == null) {
@@ -72,14 +104,68 @@ public class TxnWriter implements ItemWriter<ValidTxn>, StepExecutionListener {
                         RowErrorCode.UNKNOWN_CODE.name(), "미등록 LOT: " + txn.lotNo()));
                 continue;
             }
-            inserts.add(txn.toInsert(lotId, fileId));
+            candidates.put(txn, txn.toInsert(lotId, fileId));
         }
 
+        rejectInvalidRows(candidates);
+
+        List<TxnInsert> inserts = List.copyOf(candidates.values());
         List<InsertedTxn> inserted = inserts.isEmpty() ? List.of() : txnDao.insertTxns(inserts);
         if (!inserted.isEmpty()) {
             txnDao.upsertBalances(sumBySiteAndLot(inserted));
         }
-        count(inserted.size(), inserts.size() - inserted.size());
+        if (inserted.size() != inserts.size()) {
+            throw new IllegalStateException("거래 판정 후 원장 키 충돌: 청크를 다시 실행해야 함");
+        }
+        Set<ProductionKey> productionKeys = new LinkedHashSet<>();
+        for (TxnInsert txn : inserts) {
+            if (TxnType.PRODUCTION_CONSUME.name().equals(txn.txnType())
+                    || TxnType.PRODUCTION_OUTPUT.name().equals(txn.txnType())) {
+                productionKeys.add(new ProductionKey(txn.siteId(), txn.refNo()));
+            }
+        }
+        if (!productionKeys.isEmpty()) {
+            txnDao.refreshGenealogy(List.copyOf(productionKeys));
+        }
+        count(inserted.size(), duplicates);
+    }
+
+    private void rejectInvalidRows(Map<ValidTxn, TxnInsert> candidates) {
+        if (candidates.isEmpty()) {
+            return;
+        }
+        List<BalanceKey> keys = candidates.values().stream()
+                .map(txn -> new BalanceKey(txn.siteId(), txn.lotId())).distinct().toList();
+        Map<BalanceKey, BigDecimal> projected = new HashMap<>();
+        for (StoredBalance balance : txnDao.findBalances(keys)) {
+            projected.put(new BalanceKey(balance.siteId(), balance.lotId()), balance.qty());
+        }
+
+        var iterator = candidates.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            ValidTxn row = entry.getKey();
+            TxnInsert txn = entry.getValue();
+            BalanceKey key = new BalanceKey(txn.siteId(), txn.lotId());
+            BigDecimal next = projected.getOrDefault(key, BigDecimal.ZERO).add(txn.qtyDelta());
+            if (next.signum() < 0) {
+                errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
+                        RowErrorCode.NEGATIVE_STOCK.name(), "반영 후 잔량이 음수임: " + next.toPlainString()));
+                iterator.remove();
+            } else if ((row.type() == TxnType.TRANSFER_OUT || row.type() == TxnType.TRANSFER_IN)
+                    && (row.refNo() == null || !"SITE".equals(row.counterpartyType())
+                        || row.counterpartyCode() == null || txnDao.recordTransferLeg(txn) == 0)) {
+                errorDao.insert(new NewIngestError(fileId, row.lineNo(), row.rawLine(),
+                        RowErrorCode.INVALID_FORMAT.name(), "이동 번호의 방향·사업장·LOT가 기존 거래와 맞지 않음: " + row.refNo()));
+                iterator.remove();
+            } else {
+                projected.put(key, next);
+            }
+        }
+    }
+
+    private static TxnKey txnKey(ValidTxn row) {
+        return new TxnKey(row.siteId(), row.sourceTxnId());
     }
 
     private Map<LotKey, Long> resolveLots(List<? extends ValidTxn> items) {

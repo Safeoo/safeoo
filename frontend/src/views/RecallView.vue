@@ -34,6 +34,7 @@ async function change(action) {
   try {
     if (action === 'lots') await api(`/api/recalls/${caseId.value}/lots`, { method: 'PUT', body: { lotIds: selectedLots.value } })
     else if (action === 'block') await api(`/api/recalls/${caseId.value}/block-requests`, { method: 'POST', body: { siteCodes: selectedSites.value } })
+    else if (action === 'refresh') await api(`/api/recalls/${caseId.value}/targets/refresh`, { method: 'POST' })
     else if (action.startsWith('target:')) {
       const id = Number(action.slice(7))
       await api(`/api/recalls/${caseId.value}/targets/${id}`, { method: 'PATCH', body: { confirmedReturnedQty: Number(returned[id]) } })
@@ -76,6 +77,7 @@ watch(() => route.fullPath, load, { immediate: true })
     <div v-else class="table"><table><thead><tr><th>LOT ID</th><th>사업장</th><th>재고 수량</th></tr></thead><tbody><tr v-for="row in detail.stock" :key="`${row.lotId}/${row.siteCode}`"><td>{{ row.lotId }}</td><td>{{ row.siteCode }}</td><td>{{ row.qty }}</td></tr></tbody></table></div>
 
     <h2>납품처·회수 대상</h2>
+    <button v-if="canEdit && ['REGISTERED','IN_PROGRESS'].includes(detail.status)" :disabled="saving" @click="change('refresh')">최신 거래로 대상 갱신</button>
     <p>납품처의 현재 재고는 미확인입니다. 확인 회수량만 담당자가 입력합니다.</p>
     <p v-if="!detail.targets.length">회수 대상이 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>유형</th><th>대상</th><th>LOT ID</th><th>순납품량</th><th>확인 회수량</th></tr></thead>

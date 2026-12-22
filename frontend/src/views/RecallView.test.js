@@ -41,6 +41,12 @@ it('품질관리 담당자는 LOT 확정과 상태 변경을 할 수 있다', as
   const save = [...host.querySelectorAll('button')].find(button => button.textContent === 'LOT 범위 확정')
   save.click()
   await vi.waitFor(() => expect(api.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(true))
+  const refreshButton = () => [...host.querySelectorAll('button')].find(button => button.textContent === '최신 거래로 대상 갱신')
+  await vi.waitFor(() => expect(refreshButton()?.disabled).toBe(false))
+  const refresh = refreshButton()
+  refresh.click()
+  await vi.waitFor(() => expect(api.mock.calls.some(([path, options]) =>
+    path === '/api/recalls/7/targets/refresh' && options?.method === 'POST')).toBe(true))
 })
 
 it('관리자는 상세를 읽을 수 있지만 수정 버튼은 보이지 않는다', async () => {
@@ -60,4 +66,11 @@ it('선택 해제한 LOT의 납품처 이력은 회수량을 수정할 수 없�
   await vi.waitFor(() => expect(host.textContent).toContain('C1'))
   expect(host.querySelector('input[type="number"]').disabled).toBe(true)
   expect([...host.querySelectorAll('button')].some(button => button.textContent === '저장')).toBe(false)
+})
+
+it('종료된 회수 건에는 대상 갱신 버튼이 보이지 않는다', async () => {
+  api.mockResolvedValue({ caseId: 7, noticeId: 3, status: 'COMPLETED', lots: [], stock: [], targets: [] })
+  await mount('/recalls/7')
+  await vi.waitFor(() => expect(host.textContent).toContain('COMPLETED'))
+  expect(host.textContent).not.toContain('최신 거래로 대상 갱신')
 })

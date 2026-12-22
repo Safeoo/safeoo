@@ -99,6 +99,14 @@ public class RecallCaseService {
     }
 
     @Transactional
+    public Detail refreshTargets(long caseId) {
+        CaseRow row = requiredLocked(caseId);
+        ensureEditable(row);
+        dao.refreshTargets(caseId);
+        return detail(row);
+    }
+
+    @Transactional
     public Detail changeStatus(long caseId, RecallCaseStatus next) {
         CaseRow row = requiredLocked(caseId);
         if (next == null) throw Problem.validation("status", "상태를 입력하세요.");

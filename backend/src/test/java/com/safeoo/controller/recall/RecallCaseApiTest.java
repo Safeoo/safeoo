@@ -225,6 +225,67 @@ class RecallCaseApiTest {
     }
 
     @Test
+    void refreshTargets_updatesLateDeliveriesWithoutLosingConfirmedQtyOrBlockHistory() throws Exception {
+        long caseId = register();
+        mvc.perform(patch("/api/recalls/{id}/status", caseId).with(user(qa())).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk());
+        long targetId = jdbc.queryForObject("""
+                SELECT target_id FROM recall_case_target WHERE case_id=? AND target_type='CUSTOMER'
+                """, Long.class, caseId);
+        mvc.perform(patch("/api/recalls/{id}/targets/{targetId}", caseId, targetId).with(user(qa())).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"confirmedReturnedQty\":3}"))
+                .andExpect(status().isOk());
+        int site = jdbc.queryForObject("SELECT site_id FROM site WHERE site_code='F05-S'", Integer.class);
+        jdbc.update("""
+                INSERT INTO block_request(case_id,site_id,lot_id,status,requested_at,acked_at)
+                VALUES (?,?,?,'ACKED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, caseId, site, selectedLotId);
+        jdbc.update("INSERT INTO customer(customer_code,name) VALUES ('F05-C2','test')");
+        int otherSite = jdbc.queryForObject("""
+                INSERT INTO site(site_code,site_type,name) VALUES ('F05-T','DC','test') RETURNING site_id
+                """, Integer.class);
+        jdbc.update("INSERT INTO inventory_balance(site_id,lot_id,qty) VALUES (?,?,4)", otherSite, selectedLotId);
+        jdbc.update("""
+                INSERT INTO inventory_txn(site_id,source_txn_id,txn_type,lot_id,qty_delta,
+                    counterparty_type,counterparty_code,occurred_at,file_id,content_hash,ingested_at)
+                VALUES (?,'F05-D2','DELIVERY',?,-5,'CUSTOMER','F05-C',CURRENT_TIMESTAMP,1,repeat('b',64),CURRENT_TIMESTAMP),
+                       (?,'F05-R','RETURN',?,2,'CUSTOMER','F05-C',CURRENT_TIMESTAMP,1,repeat('c',64),CURRENT_TIMESTAMP),
+                       (?,'F05-D3','DELIVERY',?,-4,'CUSTOMER','F05-C2',CURRENT_TIMESTAMP,1,repeat('d',64),CURRENT_TIMESTAMP)
+                """, site, selectedLotId, site, selectedLotId, otherSite, selectedLotId);
+        String url = "/api/recalls/" + caseId + "/targets/refresh";
+        mvc.perform(post(url).with(user("admin").roles("ADMIN")).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(url).with(user(qa())).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stock.length()").value(2))
+                .andExpect(jsonPath("$.targets.length()").value(4))
+                .andExpect(jsonPath("$.targets[0].targetId").value(targetId))
+                .andExpect(jsonPath("$.targets[0].shippedQty").value(13))
+                .andExpect(jsonPath("$.targets[0].confirmedReturnedQty").value(3))
+                .andExpect(jsonPath("$.targets[1].shippedQty").value(4))
+                .andExpect(jsonPath("$.blockRequests[0].status").value("ACKED"));
+        mvc.perform(post(url).with(user(qa())).with(csrf())).andExpect(status().isOk());
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM recall_case_target WHERE case_id=?", Integer.class, caseId)).isEqualTo(4);
+        mvc.perform(patch("/api/recalls/{id}/status", caseId).with(user(qa())).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"COMPLETED\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post(url).with(user(qa())).with(csrf())).andExpect(status().isConflict());
+    }
+
+    @Test
+    void refreshTargets_allowsRegisteredButRejectsCancelled() throws Exception {
+        long caseId = register();
+        String url = "/api/recalls/" + caseId + "/targets/refresh";
+        mvc.perform(post(url).with(user(qa())).with(csrf())).andExpect(status().isOk());
+        mvc.perform(patch("/api/recalls/{id}/status", caseId).with(user(qa())).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"CANCELLED\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(post(url).with(user(qa())).with(csrf())).andExpect(status().isConflict());
+    }
+
+    @Test
     void failedAck_canBeRetriedWithSameRequest() throws Exception {
         long caseId = register();
         mvc.perform(patch("/api/recalls/{id}/status", caseId).with(user(qa())).with(csrf())

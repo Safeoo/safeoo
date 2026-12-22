@@ -3,6 +3,7 @@ package com.safeoo.batch.tasklet;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +23,7 @@ import com.safeoo.config.TransactionIngestJobConfig;
 import com.safeoo.dao.IngestErrorDao;
 import com.safeoo.dao.IngestFileDao;
 import com.safeoo.dao.IngestFileDao.IngestFile;
+import com.safeoo.dao.IngestTxnDao;
 import com.safeoo.domain.ingest.IngestFileStatus;
 
 /**
@@ -36,15 +38,17 @@ public class IngestFinalizeTasklet implements Tasklet {
     private final JobRepository jobRepository;
     private final IngestFileDao fileDao;
     private final IngestErrorDao errorDao;
+    private final IngestTxnDao txnDao;
     private final IngestFileMover mover;
     private final IngestProperties properties;
     private final Clock clock;
 
     public IngestFinalizeTasklet(JobRepository jobRepository, IngestFileDao fileDao, IngestErrorDao errorDao,
-                                 IngestFileMover mover, IngestProperties properties, Clock clock) {
+                                 IngestTxnDao txnDao, IngestFileMover mover, IngestProperties properties, Clock clock) {
         this.jobRepository = jobRepository;
         this.fileDao = fileDao;
         this.errorDao = errorDao;
+        this.txnDao = txnDao;
         this.mover = mover;
         this.properties = properties;
         this.clock = clock;
@@ -67,7 +71,10 @@ public class IngestFinalizeTasklet implements Tasklet {
         }
 
         IngestFileStatus status = errors > 0 ? IngestFileStatus.COMPLETED_WITH_ERRORS : IngestFileStatus.COMPLETED;
+        // 같은 사업장의 완료 기록을 직렬화해 두 파일의 동시 완료가 누락 스냅샷을 덮어쓰지 않게 한다.
+        txnDao.lockSites(List.of(file.siteId()));
         fileDao.complete(fileId, status.name(), total, ok, dup, errors);
+        fileDao.refreshSiteFeed(file.siteId());
 
         String day = LocalDate.now(clock).format(DateTimeFormatter.BASIC_ISO_DATE);
         mover.moveAfterCommit(properties.inboxDir().resolve(file.siteCode()).resolve(file.fileName()),

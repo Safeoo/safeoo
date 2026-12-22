@@ -79,6 +79,11 @@ public class RecallCaseController {
         return service.confirmReturned(caseId, targetId, request.confirmedReturnedQty());
     }
 
+    @PostMapping("/{caseId}/targets/refresh")
+    public Detail refreshTargets(@PathVariable long caseId) {
+        return service.refreshTargets(caseId);
+    }
+
     @PostMapping("/{caseId}/block-requests")
     public Detail block(@PathVariable long caseId, @RequestBody BlockRequest request) {
         blocks.request(caseId, request.siteCodes());
