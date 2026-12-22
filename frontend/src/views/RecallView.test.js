@@ -50,3 +50,14 @@ it('관리자는 상세를 읽을 수 있지만 수정 버튼은 보이지 않�
   await vi.waitFor(() => expect(host.textContent).toContain('추적 결과 없음'))
   expect(host.querySelectorAll('button')).toHaveLength(0)
 })
+
+it('선택 해제한 LOT의 납품처 이력은 회수량을 수정할 수 없다', async () => {
+  api.mockResolvedValue({ caseId: 7, noticeId: 3, status: 'IN_PROGRESS',
+    lots: [{ lotId: 11, lotNo: 'P1', itemCode: 'P', selected: false }], stock: [],
+    targets: [{ targetId: 20, targetType: 'CUSTOMER', targetCode: 'C1', lotId: 11,
+      shippedQty: 8, confirmedReturnedQty: 2, selected: false }], blockRequests: [] })
+  await mount('/recalls/7')
+  await vi.waitFor(() => expect(host.textContent).toContain('C1'))
+  expect(host.querySelector('input[type="number"]').disabled).toBe(true)
+  expect([...host.querySelectorAll('button')].some(button => button.textContent === '저장')).toBe(false)
+})

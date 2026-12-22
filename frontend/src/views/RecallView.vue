@@ -80,8 +80,8 @@ watch(() => route.fullPath, load, { immediate: true })
     <p v-if="!detail.targets.length">회수 대상이 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>유형</th><th>대상</th><th>LOT ID</th><th>순납품량</th><th>확인 회수량</th></tr></thead>
       <tbody><tr v-for="target in detail.targets" :key="target.targetId"><td>{{ target.targetType }}</td><td>{{ target.targetCode }}</td><td>{{ target.lotId }}</td><td>{{ target.shippedQty ?? '—' }}</td>
-        <td v-if="target.targetType === 'CUSTOMER'"><input v-model="returned[target.targetId]" type="number" min="0" :max="target.shippedQty" step="0.001" :disabled="!canEdit || saving || ['COMPLETED','CANCELLED'].includes(detail.status)" />
-          <button v-if="canEdit && !['COMPLETED','CANCELLED'].includes(detail.status)" :disabled="saving || returned[target.targetId] === ''" @click="change(`target:${target.targetId}`)">저장</button></td><td v-else>—</td></tr></tbody></table></div>
+        <td v-if="target.targetType === 'CUSTOMER'"><input v-model="returned[target.targetId]" type="number" min="0" :max="target.shippedQty" step="0.001" :disabled="!canEdit || saving || !target.selected || detail.status !== 'IN_PROGRESS'" />
+          <button v-if="canEdit && target.selected && detail.status === 'IN_PROGRESS'" :disabled="saving || returned[target.targetId] === ''" @click="change(`target:${target.targetId}`)">저장</button></td><td v-else>—</td></tr></tbody></table></div>
 
     <h2>진행 상태</h2>
     <button v-for="status in canEdit ? nextStatuses : []" :key="status" :disabled="saving" @click="change(status)">{{ status }}</button>

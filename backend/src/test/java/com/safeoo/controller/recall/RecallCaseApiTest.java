@@ -191,6 +191,40 @@ class RecallCaseApiTest {
     }
 
     @Test
+    void sharedProductFromTwoMaterialLots_countsStockAndNetDeliveriesOnce() throws Exception {
+        int material = jdbc.queryForObject("""
+                INSERT INTO item(item_code,item_type,name,unit) VALUES ('F05-M2','MATERIAL','test','KG') RETURNING item_id
+                """, Integer.class);
+        int site = jdbc.queryForObject("SELECT site_id FROM site WHERE site_code='F05-S'", Integer.class);
+        for (int n = 1; n <= 2; n++) {
+            long materialLot = jdbc.queryForObject("""
+                    INSERT INTO lot(item_id,lot_no) VALUES (?,'F05-M2-' || ?) RETURNING lot_id
+                    """, Long.class, material, n);
+            jdbc.update("""
+                    INSERT INTO lot_genealogy(product_lot_id,material_lot_id,production_no,site_id,qty_used)
+                    VALUES (?,?, 'F05-PROD-2', ?, 2)
+                    """, selectedLotId, materialLot, site);
+        }
+        jdbc.update("UPDATE match_candidate SET item_id=? WHERE candidate_id=?", material, candidateId);
+        int otherSite = jdbc.queryForObject("""
+                INSERT INTO site(site_code,site_type,name) VALUES ('F05-T','DC','test') RETURNING site_id
+                """, Integer.class);
+        jdbc.update("INSERT INTO inventory_balance(site_id,lot_id,qty) VALUES (?,?,3)", otherSite, selectedLotId);
+        jdbc.update("""
+                INSERT INTO inventory_txn(site_id,source_txn_id,txn_type,lot_id,qty_delta,
+                    counterparty_type,counterparty_code,occurred_at,file_id,content_hash,ingested_at)
+                VALUES (?,'F05-D2','DELIVERY',?,-7,'CUSTOMER','F05-C',TIMESTAMP '2026-12-14 11:00',1,repeat('b',64),TIMESTAMP '2026-12-14 11:00'),
+                       (?,'F05-R','RETURN',?,5,'CUSTOMER','F05-C',TIMESTAMP '2026-12-14 12:00',1,repeat('c',64),TIMESTAMP '2026-12-14 12:00')
+                """, site, selectedLotId, site, selectedLotId);
+        long caseId = register();
+        mvc.perform(get("/api/recalls/{id}", caseId).with(user(qa())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lots.length()").value(1))
+                .andExpect(jsonPath("$.stock.length()").value(2))
+                .andExpect(jsonPath("$.targets.length()").value(3))
+                .andExpect(jsonPath("$.targets[0].shippedQty").value(12));
+    }
+
+    @Test
     void failedAck_canBeRetriedWithSameRequest() throws Exception {
         long caseId = register();
         mvc.perform(patch("/api/recalls/{id}/status", caseId).with(user(qa())).with(csrf())
