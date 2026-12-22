@@ -1,5 +1,8 @@
 package com.safeoo.dao;
 
+import java.time.LocalDateTime;
+import java.util.Optional;
+
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -27,4 +30,19 @@ public interface MatchCandidateDao {
      * @return 지운 후보 수
      */
     int deleteStaleMachineCandidates(@Param("noticeId") long noticeId);
+
+    /** 검토 전에 현재 상태를 잠그고 읽는다. 두 사람이 같은 후보를 동시에 검토하면 뒤 사람은 바뀐 상태를 본다(409) */
+    Optional<String> findStatusForUpdate(@Param("candidateId") long candidateId);
+
+    int updateReview(@Param("candidateId") long candidateId, @Param("status") String status,
+                     @Param("reviewedBy") Integer reviewedBy, @Param("reviewedAt") LocalDateTime reviewedAt,
+                     @Param("comment") String comment);
+
+    /**
+     * 담당자가 수동 검색으로 고른 품목을 후보로 넣는다(F06-05, {@code MANUAL}, {@code PENDING}).
+     *
+     * @return 새 후보 ID. 같은 (공고, 품목) 후보가 이미 있으면 빈 값
+     */
+    Optional<Long> insertManual(@Param("noticeId") long noticeId, @Param("itemId") long itemId,
+                                @Param("evidence") String evidence);
 }

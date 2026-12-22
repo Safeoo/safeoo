@@ -269,3 +269,67 @@
 
 ### 다음
 - F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 API와 화면
+
+## 2026-12-21 · F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 (SCR-07)
+
+### 구현
+- API: `GET /api/notices`(매칭 상태·등록일·최초 수집 시각·후보 상태 조건, 페이지), `GET /api/notices/{id}`, `GET /api/notices/{id}/candidates`, `POST /api/candidates/{id}/review`, `POST /api/notices/{id}/candidates`, `GET /api/items/search`
+- `NoticeQueryDao`(조회 SQL → DTO), `NoticeQueryService`, `CandidateReviewService`, `NoticeController`
+- `CandidateStatus`(허용 전이 표 + `transitTo`), 공통 `InvalidStateTransitionException`(회수 건·차단 요청도 같이 쓸 수 있게 `domain` 바로 아래)
+- 화면: `NoticeListView`(SCR-07 목록), `NoticeDetailView`(원문·AI 요약·후보 검토·수동 검색·회수 건 등록 버튼), 상세 경로 `/notices/:id`
+
+### 결정과 이유
+- **목록 조건·기준 시각은 대시보드 공고 카드와 같은 SQL**: 카드 건수 = 목록 total(§10.1)을 테스트로 묶었다(카드의 초기 필터로 목록을 열어 total·dataAsOf 비교). 후보 상태로 거르면 검토 시각까지 반영한 기준 시각을 쓴다.
+- **`firstSeenFrom`·`firstSeenTo`는 문자열로 받아 직접 해석**: 오프셋의 `+`가 URL에서 공백으로 바뀌어 오는 경우가 있어서다. 다른 오프셋으로 와도 KST로 바꿔 비교한다.
+- **검토는 후보 행을 `FOR UPDATE`로 잠그고 상태 전이 표를 거친다**: 두 사람이 같은 후보를 동시에 검토하면 뒤 요청은 이미 검토된 상태를 보고 409가 된다. 잠금을 빼면 테스트가 실패하는 것을 확인했다.
+- **수동 후보도 `PENDING`**: 사람이 넣었어도 채택은 따로 한다. AI가 만든 후보와 같은 상태 흐름이라 회수 등록 조건(채택 후보, F05-04)이 하나로 유지된다. 같은 품목을 다시 넣으면 409.
+- **"AI는 채택할 수 없다"(F06-04)**: AI Tool이 읽기 전용 3개뿐인지 리플렉션으로 검사하고, 검토 API는 관리자·재고관리 담당자에게 403인지 확인했다.
+- **공고 변경 전 검토**는 `reviewed_at < last_changed_at`으로 계산해 화면에 표시한다(#25 리뷰 후속, 칼럼 추가 없음).
+- 화면의 "카드 N건 → 현재 M건" 안내(§9.1)는 목록이 `cardCount`·`cardAsOf` 쿼리를 받으면 동작한다. 대시보드 카드 링크에 두 값을 붙이는 것은 윤수 화면이라 제안만 한다.
+- 회수 건 등록 버튼은 `POST /api/recalls {noticeId, candidateIds}`(예원 F05-04)를 부르고, 성공하면 `/recalls/{caseId}`로 간다. 409면 후보를 다시 읽는다.
+
+### 검증
+- 백엔드 `./gradlew test` 371개 통과(실제 PostgreSQL). 추가: `NoticeApiTest` 19개, `CandidateStatusTest` 10개, `AiToolsReadOnlyTest` 2개
+- 프론트 `npm test` 62개 통과(추가 15개), `vite build` 통과
+- 기대값은 명세에서 손으로 계산했다(정렬 §10.1, 카드 기준 §9.1, 오류 형식 §10.1, 후보 상태 §7.4)
+
+### 미해결
+- `match_candidate`에 생성 시각이 없어 수동 추가 시각은 검토 대기 기준 시각에 반영되지 않는다(윤수 대시보드와 같은 한계)
+- 후보의 "LOT 추적" 링크는 `/trace?itemCode=…&from=…`로 연다. SCR-06(예원)의 쿼리 이름과 맞춰야 한다
+- 회수 건 등록은 예원 F05-04 API가 생긴 뒤 화면에서 끝까지 확인한다
+
+### 다음
+- 12-22: F09 위험 브리핑 PDF(pdfReportStep)와 보고서 목록·다운로드(SCR-09)
+
+## 2026-12-22 · F09 위험 브리핑 PDF·보고서 목록·다운로드 (SCR-09)
+
+### 구현
+- `recallNoticeJob` 마지막에 `pdfReportStep`(`PdfReportTasklet`) 추가. 흐름은 `ReportService` → `RiskBriefDao`(조회 SQL) → `pdf.RiskBriefHtml`(문자열 템플릿) → `pdf.PdfRenderer`(Jsoup W3C DOM → Openhtmltopdf)
+- 브리핑 내용: 수집 요약(신규·변경·요약 실패·검토 대기), 신규·변경 공고(AI 요약, 실패면 "요약 실패-원문 참조"와 회수 사유 원문), 후보 대기/채택/기각, 채택 후보의 영향(재고 LOT·사업장·수량, 납품 건수·납품처·수량, 원재료면 사용된 완제품 LOT), 사업장 데이터 최신성
+- `GET /api/reports`, `GET /api/reports/{id}/file`, 화면 `ReportsView`(SCR-09)
+- `RecallNoticeScheduler`(매일 19:30, `safeoo.recall.cron`)와 `RecallNoticeService`의 advisory lock(동시 실행 방지)
+- 의존성 `io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.2.4`, `org.jsoup:jsoup:1.21.2`, 글꼴 NanumGothic Regular·Bold(OFL, 라이선스 파일 동봉)
+
+### 결정과 이유
+- **브리핑 대상 = 보고 일자 00:00(KST)부터 생성 시각까지 수집·변경된 공고**: 끝을 그날 24:00으로 두면 실패한 날짜를 다음 날 재시작할 때 그때 수집한 공고가 빠진다. 완료된 날짜를 다시 만들어도(`rerunAt`) 같은 범위라 내용이 비지 않는다.
+- **파일은 임시 파일에 쓴 뒤 바꿔 넣는다**: 쓰는 도중 멈춰도 반쯤 쓴 PDF가 보고서 자리에 남지 않는다. 같은 날짜는 파일·`report` 행을 덮어쓴다(UNIQUE(type, date)).
+- **실패는 별도 트랜잭션(REQUIRES_NEW)으로 `FAILED`를 남기고 Step을 실패시킨다**: Step 트랜잭션은 롤백되므로 따로 남겨야 화면이 "생성 실패"를 보여 준다. 같은 날짜로 재시작하면 앞 Step은 완료 상태라 `pdfReportStep`만 다시 돈다(LLM 재호출 0).
+- **잠금은 advisory lock**: 거래 적재(⑫)와 같은 이유다. 실행 이력의 "실행 중"으로 막으면 강제 종료 뒤 영영 막힌다. 번호는 거래 적재와 다르게 5_200_051.
+- **영향 범위는 품목 전체 LOT 기준**: 공고 제조일·소비기한으로 LOT을 좁히는 것은 회수 건(F05-05, 예원)에서 한다고 PDF에도 적었다. 가상 데이터 표기(§7.4)를 넣었다.
+- 라이브러리 버전은 배포 2주 이상 지난 것으로 골랐다. openhtmltopdf는 최근 며칠 간격으로 새 버전이 나와서 1.2.4(12-04)로 고정했다.
+- 다운로드는 같은 출처 링크(`download` 속성)로 받는다. Blob을 다시 저장하는 코드가 필요 없다.
+
+### 찾은 문제
+- 쪽 바닥글(`@page` `@bottom-center`)은 body 글꼴을 물려받지 않아 Times-Roman으로 그려지고 한글이 `#`로 깨졌다. PDF에서 글자와 글꼴 이름을 다시 뽑는 테스트에서 잡았고, 여백 상자에 글꼴을 따로 지정했다.
+
+### 검증
+- 백엔드 `./gradlew test` 389개 통과. 추가: `PdfRendererTest` 5(한글 추출·글꼴 NanumGothic만·이스케이프·요약 실패 표기·빈 날), `RecallNoticeJobTest` 4(생성, 재실행 덮어쓰기, 실패 → `pdfReportStep`만 재시작, 잠금), `ReportApiTest` 6, `RecallNoticeSchedulerTest` 3
+- 프론트 `npm test` 65개 통과, `vite build` 통과
+- 실제 앱으로 확인(`bootRun`, I0490 fixture, AI 꺼짐, `RECALL_CRON` 1분): 스케줄이 돌아 공고 5건 수집 → PDF 65KB 생성 → `COMPLETED`. `quality` 계정으로 로그인해 공고 목록, 수동 후보 추가(201) → 채택(200) → 다시 검토(409), 품목 검색, 보고서 목록, PDF 다운로드(`application/pdf`, 파일 이름) 확인. 확인용으로 넣은 후보는 지웠다
+
+### 미해결
+- `match_candidate`에 생성 시각이 없어 브리핑의 채택 후보는 "그날 공고의 채택 후보 + 그날 이후 채택한 후보"로 고른다
+- 수동 실행 API(F07-03, 윤수)가 `RecallNoticeService.run`을 부르면 `AlreadyRunningException`을 409 `JOB_ALREADY_RUNNING`으로 바꿔야 한다
+
+### 다음
+- 12-23: ⑪ 3-3 거래 적재 장애 복구 RC-01~09
