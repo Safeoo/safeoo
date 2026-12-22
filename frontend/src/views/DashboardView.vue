@@ -46,7 +46,10 @@ onUnmounted(() => { mounted = false })
 </script>
 
 <template>
-  <h1>대시보드</h1>
+  <div class="page-heading">
+    <div><h1>대시보드</h1><p>현재 운영 현황을 확인하고 필요한 업무로 이동하세요.</p></div>
+    <button type="button" :disabled="loading" @click="load">새로고침</button>
+  </div>
 
   <div v-if="loading" class="cards" aria-busy="true">
     <div v-for="c in placeholders" :key="c.key" class="card skeleton" role="status">
@@ -88,7 +91,7 @@ onUnmounted(() => { mounted = false })
 
 <style scoped>
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.count { font-size: 1.6rem; font-weight: 700; }
+.count { font-size: 1.6rem; font-weight: 700; color: var(--navy-deep); font-variant-numeric: tabular-nums; }
 .as-of { font-size: 0.85rem; }
 .badge { font-size: 0.75rem; font-weight: 600; padding: 0.1rem 0.4rem; border-radius: 4px; color: #962234; background: #fff0f1; white-space: nowrap; }
 .freshness-alert { margin: 0 0 1rem; padding: 0.6rem 0.8rem; border-radius: 6px; color: #794700; background: #fff4df; }

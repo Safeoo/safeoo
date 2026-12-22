@@ -65,6 +65,11 @@ function search() {
   return go(tab.value, query)
 }
 
+function clearFilters() {
+  if (Object.values(filters).every(value => !value) && !route.query.page) reload.value++
+  else go(tab.value)
+}
+
 function changePage(page) {
   return router.push({ path: '/ops', query: { ...route.query, page: page ? String(page) : undefined } })
 }
@@ -137,6 +142,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
       </select>
     </label>
     <button v-if="tab !== 'jobs'" type="submit">조회</button>
+    <button type="button" @click="clearFilters">초기화</button>
     <button type="button" :disabled="loading" @click="reload++">새로고침</button>
   </form>
 
@@ -164,7 +170,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
                 </button>
               </td>
               <td>{{ JOB_NAMES[job.jobName] ?? job.jobName }}</td>
-              <td :class="{ error: BAD.has(job.status) }">{{ JOB_STATUS[job.status] ?? job.status }}</td>
+              <td><span class="badge" :class="{ danger: BAD.has(job.status), ok: job.status === 'COMPLETED' }">{{ JOB_STATUS[job.status] ?? job.status }}</span></td>
               <td>{{ time(job.startedAt) }}</td>
               <td>{{ duration(job.durationMs) }}</td>
               <td>{{ count(job.readCount) }}</td>
@@ -202,7 +208,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
               <td>{{ file.fileId }}</td>
               <td>{{ file.fileName }}</td>
               <td>{{ file.siteCode ?? '—' }}</td>
-              <td :class="{ error: BAD.has(file.status) }">{{ FILE_STATUS[file.status] ?? file.status }}</td>
+              <td><span class="badge" :class="{ danger: BAD.has(file.status), ok: file.status === 'COMPLETED' }">{{ FILE_STATUS[file.status] ?? file.status }}</span></td>
               <td>{{ count(file.totalRows ?? file.expectedRows) }}</td>
               <td>{{ count(file.okRows) }}</td>
               <td>{{ count(file.dupRows) }}</td>
@@ -225,7 +231,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
               <td>{{ row.lineNo }}</td>
               <td>{{ row.errorCode }}</td>
               <td class="long">{{ row.message }}</td>
-              <td :class="{ error: BAD.has(row.status) }">{{ ERROR_STATUS[row.status] ?? row.status }}</td>
+              <td><span class="badge" :class="{ danger: BAD.has(row.status), ok: row.status === 'REPROCESSED' }">{{ ERROR_STATUS[row.status] ?? row.status }}</span></td>
               <td class="long"><code>{{ row.rawLine }}</code></td>
             </tr>
           </tbody>

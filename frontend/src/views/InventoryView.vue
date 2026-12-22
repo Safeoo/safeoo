@@ -40,6 +40,14 @@ function search(page = 0, overrides = {}) {
   })
 }
 
+function clearFilters() {
+  mode.value = 'site'
+  Object.assign(filters, { siteCode: '', itemCode: '', lotNo: '', includeZero: false })
+  return router.push('/inventory').then(failure => {
+    if (failure) retry.value++
+  })
+}
+
 function showLots(code) {
   const field = mode.value === 'site' ? 'siteCode' : 'itemCode'
   return router.push({
@@ -103,6 +111,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
     <label v-if="isLot">LOT 번호 <input v-model="filters.lotNo" /></label>
     <label class="zero-filter"><input v-model="filters.includeZero" type="checkbox" /> 잔량 0 포함</label>
     <button type="submit">조회</button>
+    <button type="button" @click="clearFilters">초기화</button>
   </form>
 
   <section aria-label="재고 조회 결과" :aria-busy="loading">
@@ -124,22 +133,22 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
       </p>
       <div v-else class="inventory-table">
         <table v-if="isLot" aria-label="LOT별 재고">
-          <thead><tr><th>사업장</th><th>품목 코드</th><th>품목명</th><th>LOT 번호</th><th>잔량</th><th>제조일</th><th>소비기한</th></tr></thead>
+          <thead><tr><th>사업장</th><th>품목 코드</th><th>품목명</th><th>LOT 번호</th><th class="num">잔량</th><th>제조일</th><th>소비기한</th></tr></thead>
           <tbody>
             <tr v-for="row in result.content" :key="`${row.siteCode}:${row.lotId}`">
               <td>{{ row.siteCode }}</td><td>{{ row.itemCode }}</td><td>{{ row.itemName }}</td>
               <td><RouterLink :to="{ path: '/trace', query: { lotNo: row.lotNo, itemCode: row.itemCode } }">{{ row.lotNo }}</RouterLink></td>
-              <td>{{ quantity.format(row.qty) }} {{ row.unit }}</td><td>{{ row.mfgDate ?? '—' }}</td><td>{{ row.expiryDate ?? '—' }}</td>
+              <td class="num">{{ quantity.format(row.qty) }} {{ row.unit }}</td><td>{{ row.mfgDate ?? '—' }}</td><td>{{ row.expiryDate ?? '—' }}</td>
             </tr>
           </tbody>
         </table>
         <table v-else :aria-label="`${modes[mode]} 재고`">
-          <thead><tr><th>{{ mode === 'site' ? '사업장 코드' : '품목 코드' }}</th><th>잔량 (EA)</th><th>잔량 (KG)</th></tr></thead>
+          <thead><tr><th>{{ mode === 'site' ? '사업장 코드' : '품목 코드' }}</th><th class="num">잔량 (EA)</th><th class="num">잔량 (KG)</th></tr></thead>
           <tbody>
             <tr v-for="row in result.content" :key="row.code">
               <td><button type="button" class="drill-down" @click="showLots(row.code)">{{ row.code }}<span class="muted"> LOT 보기</span></button></td>
-              <td>{{ row.qtyByUnit.EA == null ? '—' : quantity.format(row.qtyByUnit.EA) }}</td>
-              <td>{{ row.qtyByUnit.KG == null ? '—' : quantity.format(row.qtyByUnit.KG) }}</td>
+              <td class="num">{{ row.qtyByUnit.EA == null ? '—' : quantity.format(row.qtyByUnit.EA) }}</td>
+              <td class="num">{{ row.qtyByUnit.KG == null ? '—' : quantity.format(row.qtyByUnit.KG) }}</td>
             </tr>
           </tbody>
         </table>
