@@ -67,6 +67,19 @@ describe('재고 조회', () => {
     expect(host.querySelector('tbody a').getAttribute('href')).toBe('/trace?lotNo=L01&itemCode=P01')
   })
 
+  it('적재 전 0건 카드에서 진입하면 최신 전체 건수와 갱신 안내를 표시한다', async () => {
+    api.mockResolvedValue({ ...summary, total: 2 })
+    await mount('/inventory?groupBy=site&cardCount=0&cardAsOf')
+    expect(host.textContent).toContain('전체 2건')
+    expect(host.textContent).toContain('데이터가 갱신되어 카드 0건 → 현재 2건')
+    expect(params().has('cardCount')).toBe(false)
+    expect(params().has('cardAsOf')).toBe(false)
+    host.querySelector('tbody button').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.query.groupBy).toBe('lot'))
+    expect(router.currentRoute.value.query).not.toHaveProperty('cardCount')
+    expect(host.textContent).not.toContain('데이터가 갱신되어')
+  })
+
   it('품목별 집계에서 LOT 상세로 이동한다', async () => {
     api.mockResolvedValueOnce({ ...summary, content: [{ code: 'P01', qtyByUnit: { EA: 4 } }] })
       .mockResolvedValueOnce(lots)
