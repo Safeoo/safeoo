@@ -24,6 +24,7 @@ import com.safeoo.batch.notice.AiSummaryOutcome;
 import com.safeoo.batch.notice.AiSummaryProcessor;
 import com.safeoo.batch.notice.AiSummaryWriter;
 import com.safeoo.batch.notice.NoticeFetchTasklet;
+import com.safeoo.batch.notice.PdfReportTasklet;
 import com.safeoo.batch.notice.RuleMatchTasklet;
 import com.safeoo.dao.AiCallLogDao;
 import com.safeoo.dao.ItemDao;
@@ -32,16 +33,18 @@ import com.safeoo.dao.RecallNoticeDao;
 import com.safeoo.service.notice.ItemFinder;
 import com.safeoo.service.notice.NoticeFetcher;
 import com.safeoo.service.notice.NoticeRuleMatcher;
+import com.safeoo.service.report.ReportService;
 
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code recallNoticeJob(runDate)}: 회수 공고 수집 → 규칙 매칭 → AI 요약 → AI 후보 매칭 (PROJECT_SPEC §10.3, SF-02).
+ * {@code recallNoticeJob(runDate)}: 회수 공고 수집 → 규칙 매칭 → AI 요약 → AI 후보 매칭 → 위험 브리핑 PDF
+ * (PROJECT_SPEC §10.3, SF-02).
  * runDate가 식별 파라미터라 날짜 하나 = JobInstance 하나다. 실패하면 같은 runDate로 재시작한다(RC-11·12·14).
  * 완료된 날짜를 다시 돌리는 방법은 {@code RecallNoticeService}에 있다(RC-15).
  *
  * <p>Step마다 대상을 DB 상태(match_status, ai_status)로 정하므로 어느 Step에서 멈춰도 다시 돌리면 남은 것만 처리한다.
- * pdfReportStep(F09-01)은 이후에 붙인다.
+ * pdfReportStep(F09-01)은 그날 브리핑을 다시 만들어 덮어쓴다.
  */
 @Configuration
 public class RecallNoticeJobConfig {
@@ -55,13 +58,30 @@ public class RecallNoticeJobConfig {
 
     @Bean
     Job recallNoticeJob(JobRepository jobRepository, Step noticeFetchStep, Step ruleMatchStep, Step aiSummaryStep,
-                        Step aiMatchStep) {
+                        Step aiMatchStep, Step pdfReportStep) {
         return new JobBuilder(JOB_NAME, jobRepository)
                 .start(noticeFetchStep)
                 .next(ruleMatchStep)
                 .next(aiSummaryStep)
                 .next(aiMatchStep)
+                .next(pdfReportStep)
                 .build();
+    }
+
+    /** 그날 위험 브리핑 PDF(F09-01). 실패하면 이 Step만 재시작된다 */
+    @Bean
+    Step pdfReportStep(JobRepository jobRepository, PlatformTransactionManager transactionManager,
+                       PdfReportTasklet pdfReportTasklet) {
+        return new StepBuilder("pdfReportStep", jobRepository)
+                .tasklet(pdfReportTasklet, transactionManager)
+                .build();
+    }
+
+    @Bean
+    @StepScope
+    PdfReportTasklet pdfReportTasklet(@Value("#{jobParameters['runDate']}") LocalDate runDate,
+                                      ReportService reportService) {
+        return new PdfReportTasklet(reportService, runDate);
     }
 
     @Bean

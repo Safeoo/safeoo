@@ -79,6 +79,12 @@ safeoo:
     chunk-size: ${INGEST_CHUNK_SIZE:1000}
     # 주기 적재(F02-08). 데모는 INGEST_CRON에 "0 */1 * * * *"(1분), "-"면 끔
     cron: ${INGEST_CRON:0 */10 * * * *}
+  # 회수 공고 수집 recallNoticeJob (PROJECT_SPEC §10.3). 매일 19:30(I0490 당일 변경분은 19시 이후 제공, §8.5). "-"면 끔
+  recall:
+    cron: ${RECALL_CRON:0 30 19 * * *}
+  # 위험 브리핑 PDF (F09, §10.5). {dir}/{yyyy}/{yyyyMMdd}_risk_brief.pdf
+  report:
+    dir: ${REPORT_DIR:${safeoo.ingest.data-dir}/reports}
   # 식약처 I0490 (PROJECT_SPEC §8.5, §10.7). 키는 루트 .env의 I0490_API_KEY. 없으면 앱은 뜨고 수집할 때 실패한다
   i0490:
     # http: 실제 호출 / fixture: ../fixtures/i0490/responses.json (키 없는 로컬 시연)

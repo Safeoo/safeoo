@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.ReportDao">
+
+    <!-- 같은 유형·일자를 다시 만들면 덮어쓴다(uk_report). 실패 기록은 파일 경로를 비워 보내므로 이전 경로를 남긴다 -->
+    <insert id="upsert">
+        INSERT INTO report (report_type, report_date, file_path, status, job_execution_id, created_at)
+        VALUES (#{reportType}, #{reportDate}, #{filePath,jdbcType=VARCHAR}, #{status},
+                #{jobExecutionId,jdbcType=BIGINT}, #{createdAt})
+        ON CONFLICT (report_type, report_date) DO UPDATE SET
+            file_path = COALESCE(EXCLUDED.file_path, report.file_path),
+            status = EXCLUDED.status,
+            job_execution_id = EXCLUDED.job_execution_id,
+            created_at = EXCLUDED.created_at
+    </insert>
+
+    <sql id="where">
+        <where>
+            <if test="from != null">AND report_date &gt;= #{from}</if>
+            <if test="to != null">AND report_date &lt;= #{to}</if>
+        </where>
+    </sql>
+
+    <select id="count" resultType="long">
+        SELECT count(*) FROM report
+        <include refid="where"/>
+    </select>
+
+    <resultMap id="row" type="com.safeoo.dao.ReportDao$ReportRow">
+        <constructor>
+            <idArg column="report_id" javaType="_long"/>
+            <arg column="report_type" javaType="string"/>
+            <arg column="report_date" javaType="java.time.LocalDate"/>
+            <arg column="file_path" javaType="string"/>
+            <arg column="status" javaType="string"/>
+            <arg column="job_execution_id" javaType="java.lang.Long"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="columns">
+        SELECT report_id, report_type, report_date, file_path, status, job_execution_id, created_at FROM report
+    </sql>
+
+    <select id="findPage" resultMap="row">
+        <include refid="columns"/>
+        <include refid="where"/>
+        ORDER BY report_date DESC, report_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findById" resultMap="row">
+        <include refid="columns"/>
+        WHERE report_id = #{reportId}
+    </select>
+
+    <select id="findByTypeAndDate" resultMap="row">
+        <include refid="columns"/>
+        WHERE report_type = #{reportType} AND report_date = #{reportDate}
+    </select>
+
+    <select id="findDataAsOf" resultType="java.time.LocalDateTime">
+        SELECT MAX(created_at) FROM report
+    </select>
+</mapper>
