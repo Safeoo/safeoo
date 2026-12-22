@@ -278,6 +278,34 @@ class IngestRecoveryTest {
         invariants.assertAll();
     }
 
+    @Test
+    @DisplayName("RC-06: 재처리로 반영한 이동 출고·입고도 이동 상태(transfer)에 반영한다")
+    void rc06_reprocessedTransfer_reconciled() throws Exception {
+        String shipment = "SH-F01-20261215-0001";
+        givenRows("F01", "F01_20261215090000_000001",
+                RECEIPT.formatted("M9999", "M9999", "50"),
+                "F01-T000000102,TRANSFER_OUT,2026-12-15T09:00:00+09:00,F01,MATERIAL,M9999,M9999-20261201-01,20,KG,"
+                        + "SITE,D01," + shipment + ",,");
+        givenRows("D01", "D01_20261215110000_000001",
+                "D01-T000000101,TRANSFER_IN,2026-12-15T10:00:00+09:00,D01,MATERIAL,M9999,M9999-20261201-01,20,KG,"
+                        + "SITE,F01," + shipment + ",,");
+        ingestService.runOnce();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ingest_error WHERE status = 'OPEN'", Integer.class))
+                .isEqualTo(3);
+        assertThat(count("transfer")).isZero();
+
+        jdbc.update("INSERT INTO item (item_code, item_type, name, unit) VALUES ('M9999', 'MATERIAL', '보정 원재료', 'KG')");
+        Result result = reprocessService.reprocess(null);
+
+        assertThat(result).isEqualTo(new Result(3, 3, 0));
+        assertThat(jdbc.queryForMap("SELECT shipment_no, qty_out, qty_in, status FROM transfer"))
+                .containsEntry("shipment_no", shipment)
+                .containsEntry("status", "RECEIVED");
+        assertThat(balance("F01", "M9999-20261201-01")).isEqualByComparingTo("30");
+        assertThat(balance("D01", "M9999-20261201-01")).isEqualByComparingTo("20");
+        invariants.assertAll();
+    }
+
     // --- RC-07·09: 파일 도착 이상 ---
 
     @Test
