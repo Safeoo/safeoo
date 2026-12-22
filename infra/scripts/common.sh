@@ -6,7 +6,8 @@ set -euo pipefail
 # Git Bash가 /index.html 같은 인자를 Windows 경로로 바꾸지 않게 한다(aws.exe는 Windows 프로그램)
 export MSYS_NO_PATHCONV=1
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Windows 프로그램(terraform.exe, aws.exe)도 읽을 수 있게 C:/... 형식 경로를 쓴다
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && (pwd -W 2>/dev/null || pwd))"
 TF_DIR="$ROOT/infra/terraform"
 TERRAFORM="${TERRAFORM:-terraform}"
 
@@ -28,13 +29,17 @@ run_remote() {
     --document-name AWS-RunShellScript \
     --timeout-seconds 60 \
     --parameters "{\"commands\":[\"echo $b64 | base64 -d > /tmp/safeoo-remote.sh && bash /tmp/safeoo-remote.sh\"],\"executionTimeout\":[\"$timeout\"]}" \
-    --query Command.CommandId --output text)"
+    --query Command.CommandId --output text)" || { log "명령 전송 실패: $instance"; return 1; }
+  [ -n "$cmd_id" ] || { log "명령 전송 실패: $instance"; return 1; }
 
+  local waited=0
   while :; do
     status="$(aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$instance" \
       --query Status --output text 2>/dev/null || echo Pending)"
     case "$status" in
-      Pending|InProgress|Delayed) sleep 5 ;;
+      Pending|InProgress|Delayed)
+        sleep 5; waited=$((waited + 5))
+        [ "$waited" -le "$((timeout + 120))" ] || { log "결과 대기 시간 초과: $instance"; return 1; } ;;
       *) break ;;
     esac
   done
