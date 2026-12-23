@@ -538,3 +538,21 @@
 - PR #42(설계), #43(k6) 리뷰 중. 이 브랜치는 둘이 merge된 뒤 rebase해서 PR
 - `load-data.sh`, `run-loadtest.sh`는 실제 AWS에서 아직 실행하지 않았다(가짜 명령으로 원격 스크립트 문법만 확인)
 - 앱 내부 지표(Micrometer → CloudWatch)는 백엔드 변경이라 팀 공유 후 별도 브랜치
+
+## 2026-12-23 · ⑮ AWS 모니터링 EC2(Prometheus·Grafana)
+
+### 구현
+- Terraform: 모니터링 EC2(t3.small, public 서브넷 a), 보안 그룹(들어오는 규칙 없음, 앱 8080으로만 수집), IAM(SSM, CloudWatch 읽기, EC2 태그 조회, 산출물 버킷 `monitoring/*` 읽기). `monitoring_enabled`로 끌 수 있음
+- `infra/scripts/deploy-monitoring.sh`: `infra/monitoring`을 S3로 올리고, 앱 EC2 사설 IP로 AWS용 `prometheus.yml`을 만들어 모니터링 EC2에서 `docker compose up`. Grafana는 Session Manager 포트 포워딩으로만 봄
+
+### 결정
+- 모니터링을 앱·부하 발생기와 다른 EC2에 둠: 측정 대상과 자원을 나누기 위해. 측정 대상이 아니라 버스트형(t3.small) 허용. Jenkins를 함께 올리면 t3.medium 이상
+- IMDSv2 홉 제한 2: 컨테이너 안 Grafana가 IAM 역할로 CloudWatch를 읽기 위해
+
+### 검증
+- `terraform validate`, `plan` 통과(64개 생성, 모니터링 관련 8개 추가). 생성되는 AWS용 Prometheus 설정은 `promtool check config` 통과
+- 실제 apply·배포는 다음 AWS 측정 때(Docker 설치 user data, 포트 포워딩, CloudWatch 값 표시 확인 필요)
+
+### 미해결
+- `infra/monitoring`은 PR #45에 있어 이 브랜치에는 아직 없음. #45가 dev에 merge된 뒤 이 브랜치에 dev를 반영해야 `deploy-monitoring.sh`가 동작
+- 구성도(`docs/infra/diagrams`)에 모니터링 EC2 반영 필요(PR #42 쪽)
