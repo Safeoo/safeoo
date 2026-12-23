@@ -20,6 +20,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
+import com.safeoo.ai.MatchResult.AiCandidate;
 import com.safeoo.ai.MatchResult.Attempt;
 import com.safeoo.ai.tool.ItemSearchTool;
 import com.safeoo.ai.tool.PurchaseHistoryTool;
@@ -34,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>응답 검증에 실패하면(환각 itemCode 등) 오류를 알려 주고 1번 다시 요청한다. 그래도 실패하면 {@code FAILED}.
  * 호출 자체의 실패(타임아웃·HTTP 오류)는 다시 요청하지 않는다. 다음 실행에서 다시 시도한다(§10.7).
+ * 검증을 통과한 후보는 {@link ConfidenceCap}으로 신뢰도 상한을 적용한다(공고 제조업체를 Tool 결과로 확인한 정도).
  * Tool은 호출마다 새로 만든다. 그 호출에서 Tool이 돌려준 품목 코드만 후보로 인정하기 위해서다.
  */
 @Component
@@ -86,8 +88,10 @@ class SpringAiNoticeMatcher implements NoticeMatcher {
                     throw new AiResponseException("AI 응답이 비어 있습니다");
                 }
                 AiMatchMapper.Parsed parsed = mapper.toResult(raw, recorder.itemCodes(), recorder.searched());
+                List<AiCandidate> candidates = ConfidenceCap.apply(parsed.candidates(), notice.businessName(),
+                        recorder.suppliers(), recorder.purchaseSuppliers());
                 attempts.add(new Attempt("SUCCESS", request, raw, toolCalls(recorder), elapsedMs(started), null));
-                return MatchResult.success(parsed.candidates(), parsed.noMatchReason(), attempts, PROMPT_VERSION);
+                return MatchResult.success(candidates, parsed.noMatchReason(), attempts, PROMPT_VERSION);
             } catch (AiResponseException e) {
                 boolean last = attempt == MAX_ATTEMPTS;
                 attempts.add(new Attempt(last ? "FAILED" : "RETRY", request, raw, toolCalls(recorder),
