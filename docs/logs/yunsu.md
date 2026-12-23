@@ -519,6 +519,8 @@
 - 역할 분담(예원): 앱이 지표를 내보내는 설정(Prometheus 레지스트리, `/actuator/prometheus` 노출, 응답 시간 히스토그램, Tomcat MBean)은 예원, 수집·화면·AWS 구성은 윤수. 접점은 `/actuator/prometheus` 하나
 - 기준값 측정 전에 지표 수집을 갖춘다. 개선 전후를 같은 도구로 비교하기 위해
 - TPS·응답 시간은 `/api/auth/**`를 빼고 계산(k6 `kind:query`와 같은 기준). 5xx가 없을 때 오류율이 비지 않게 `or vector(0)`
+- (PR #45 리뷰 반영) 성공·실패 기준을 k6와 통일: 성공 2xx·3xx, 실패 4xx·5xx(`outcome` 라벨), 평균·p95는 성공 응답만. 처음에는 5xx만 실패로 세어 401 같은 4xx가 TPS에 들어가고 지연이 낮게 보일 수 있었다
+- (PR #45 리뷰 반영) p95 기준이 배치 여부로 다르므로(1초/2초) 배치 상태 카드, "p95 ÷ 적용 기준" 판정, 1초·2초 기준선, 배치 구간 음영을 추가
 
 ### 검증
 - 앱 쪽 설정을 로컬에서만 임시 적용(커밋 안 함) 후 k6 `load.js`(VU 20, 3분): 수집 대상 up, 배치 패널을 뺀 19개 패널 값 표시를 캡처로 확인
@@ -527,5 +529,5 @@
 
 ### 미해결
 - 예원 PR(지표 내보내기) merge 전에는 dev 앱에서 수집 대상이 down
-- 배치 패널 지표 이름(`spring_batch_job_active_seconds_active_count`)은 배치 실행 때 확인
+- (해결) 배치 지표 이름은 실제로 `spring_batch_job_active_seconds_count`였다. 추정한 이름이 틀려서, 테스트 DB에 적재를 돌려 확인하고 고쳤다
 - AWS 모니터링 EC2와 배포 스크립트는 `feat/yunsu-aws-deploy`에서 추가

@@ -46,11 +46,11 @@ AWS 리소스가 떠 있을 때 로컬에서 CloudWatch까지 보려면:
 
 | 구역 | 패널 | 보는 것 |
 |---|---|---|
-| 요약 | TPS, 평균, p95, 오류율 | 목표(30 TPS, 평균 200ms, p95 1초, 오류율 1%) 충족 여부 |
+| 요약 | TPS, 평균, p95, p95 판정, 오류율, 배치 | 목표(30 TPS, 평균 200ms, p95 1초·배치 중 2초, 오류율 1%) 충족 여부 |
 | 처리량과 응답 시간 | TPS, 응답 시간(평균·p95·p99), API별 TPS, API별 p95 | 포화 시점, 느려지는 API |
 | DB 커넥션 풀 | 사용·대기·최대, 대기 요청, 획득·사용 시간 | 풀 부족인지 DB 지연인지 |
 | Tomcat·JVM | 스레드, 힙, GC 정지, CPU | 앱 서버 자원 한계 |
-| 배치 | 실행 중인 배치 | 배치 중 조회 성능 측정 구간 표시 |
+| 배치 | Job별 실행 중 개수 | 배치 중 조회 성능 측정 구간 |
 
 **Safeoo 인프라 (CloudWatch)** 는 요청 경로 순서로 본다.
 
@@ -64,7 +64,22 @@ AWS 리소스가 떠 있을 때 로컬에서 CloudWatch까지 보려면:
 대상(앱 EC2, 부하 발생기, RDS, ALB, CloudFront)은 화면 위 변수로 자동 선택된다. 앱 EC2와 부하 발생기는 Name 태그(`safeoo-app-*`, `safeoo-loadgen`)로 찾는다.
 지표 주기는 1분이다(EC2 세부 모니터링, CloudWatch Agent 60초). 메모리는 CloudWatch Agent가 보내는 `CWAgent/mem_used_percent`다.
 
-TPS·응답 시간은 로그인(`/api/auth/**`)을 빼고 계산한다(k6의 `kind:query`와 같은 기준). 앱에서 잰 값이므로 k6 값과 차이가 나면 앱 바깥 구간(CloudFront·ALB·네트워크)을 의심한다.
+**성공·실패 기준은 k6(`loadtest/`)·`LOADTEST_PLAN.md`와 같다.**
+
+| 지표 | 대시보드 | k6 |
+|---|---|---|
+| TPS | 2xx·3xx (`outcome=~"SUCCESS\|REDIRECTION"`) | `http_reqs{expected_response:true}` |
+| 오류율 | 4xx·5xx ÷ 전체 (`outcome=~"CLIENT_ERROR\|SERVER_ERROR"`) | `http_req_failed` |
+| 평균·p95 | 성공 응답만 | `http_req_duration{expected_response:true}` |
+
+- 로그인(`/api/auth/**`)은 뺀다(k6의 `kind:query`와 같은 기준).
+- 앱에서 잰 값이라 앱까지 오지 못한 실패(CloudFront·ALB 5xx, 시간 초과)는 없다. k6 오류율이 더 높으면 그 차이를 CloudWatch 대시보드의 ALB 5xx로 본다. 지연도 k6 값이 더 크면 그만큼이 앱 바깥 구간(CloudFront·ALB·네트워크)이다.
+
+**p95 기준은 배치 실행 여부에 따라 다르다(미실행 1초, 실행 중 2초).**
+- 요약의 "배치" 카드가 지금 적용할 기준을 보여 준다.
+- "p95 판정"은 p95 ÷ 적용 기준이다. 100% 이상이면 미달.
+- 응답 시간 그래프에 1초·2초 점선이 있고, 배치가 실행된 구간은 모든 그래프에 보라색 음영으로 표시된다(위쪽 "배치 실행" 스위치로 켜고 끔).
+- 배치 지표는 `spring_batch_job_active_seconds_count`(Job별 실행 중 개수, 거래 적재는 `transactionIngestJob`)다.
 DB 서버 CPU는 이 대시보드에 없다. 로컬은 `docker stats`, AWS는 CloudWatch(RDS `CPUUtilization`)로 본다.
 
 ## 로컬 확인 결과 (2026-12-23)
@@ -73,4 +88,5 @@ DB 서버 CPU는 이 대시보드에 없다. 로컬은 `docker stats`, AWS는 Cl
 
 - 수집 대상 `up`, 지표 이름이 대시보드 쿼리와 일치
 - 배치 패널을 뺀 19개 패널 모두 값 표시(배치 패널은 배치 실행 때 값이 생김)
+- 리뷰 반영 후(같은 날): 테스트 DB에 10만 건을 적재하며 확인. 적재 중 `transactionIngestJob` 실행 중 개수 1, 배치 카드·p95 판정·배치 구간 음영 동작, 모든 쿼리 값 표시
 - CloudWatch: 데이터 소스 상태 OK, 변수 조회와 패널 쿼리 형식 확인(우리 리소스가 없어 값 확인은 AWS 배포 때)

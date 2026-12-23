@@ -40,7 +40,21 @@
     ]
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "배치 실행",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "enable": true,
+        "iconColor": "rgba(163, 82, 204, 0.6)",
+        "expr": "sum(spring_batch_job_active_seconds_count{job=\"safeoo-app\"}) > 0",
+        "step": "5s",
+        "titleFormat": "배치 실행",
+        "textFormat": "적재 배치 실행 중 (p95 기준 2초)"
+      }
+    ]
   },
   "panels": [
     {
@@ -58,16 +72,16 @@
     },
     {
       "type": "stat",
-      "title": "TPS (정상 응답)",
+      "title": "TPS (성공 응답)",
       "id": 2,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "초당 정상 처리한 API 요청 수(5xx 제외, 로그인 제외). 최근 1분 평균",
+      "description": "초당 성공(2xx·3xx) 처리한 API 요청 수. 로그인 제외, 최근 1분 평균. k6의 http_reqs{expected_response:true}와 같은 기준",
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 4,
         "x": 0,
         "y": 1
       },
@@ -110,7 +124,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", status!~\"5..\"}[1m]))",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m]))",
           "refId": "A"
         }
       ]
@@ -123,11 +137,11 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "",
+      "description": "성공 응답만. 목표 200ms 이하",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
+        "w": 4,
+        "x": 4,
         "y": 1
       },
       "fieldConfig": {
@@ -169,7 +183,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_sum{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m])) / sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m]))",
+          "expr": "sum(rate(http_server_requests_seconds_sum{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m])) / sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m]))",
           "refId": "A"
         }
       ]
@@ -182,11 +196,11 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "앱 서버에서 잰 값. k6 값과 차이가 나면 앱 바깥 구간(CloudFront·ALB·네트워크)을 의심",
+      "description": "성공 응답만. 노랑(1~2초)은 배치 실행 중이면 통과, 아니면 미달. 판정은 옆 'p95 판정'을 본다. 앱 서버에서 잰 값이라 k6 값과 차이가 나면 앱 바깥 구간(CloudFront·ALB·네트워크)을 의심",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 12,
+        "w": 4,
+        "x": 8,
         "y": 1
       },
       "fieldConfig": {
@@ -228,24 +242,83 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m])))",
           "refId": "A"
         }
       ]
     },
     {
       "type": "stat",
-      "title": "오류율 (5xx)",
+      "title": "p95 판정 (적용 기준 대비)",
       "id": 5,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "",
+      "description": "p95 ÷ 지금 적용할 기준. 배치 미실행이면 1초, 배치 실행 중이면 2초로 나눈다. 100% 이상이면 미달",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "area"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m])))) / on() (1 + (sum(spring_batch_job_active_seconds_count{job=\"safeoo-app\", instance=~\"$instance\"}) > bool 0 or vector(0)))",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "오류율 (4xx·5xx)",
+      "id": 6,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "실패(4xx·5xx) ÷ 전체. k6 http_req_failed와 같은 기준. 앱까지 오지 못한 실패(CloudFront·ALB 5xx, 시간 초과)는 여기 없으므로 k6 오류율이 더 높으면 그 차이를 CloudWatch 대시보드의 ALB 5xx로 본다. 목표 1% 이하",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
         "y": 1
       },
       "fieldConfig": {
@@ -287,7 +360,74 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", status=~\"5..\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m]))",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"CLIENT_ERROR|SERVER_ERROR\"}[1m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m]))",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "배치",
+      "id": 7,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "적재 배치 실행 여부와 지금 적용할 p95 기준(미실행 1초, 실행 중 2초)",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "미실행 (1초)",
+                  "color": "blue",
+                  "index": 0
+                },
+                "1": {
+                  "text": "실행 중 (2초)",
+                  "color": "purple",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(spring_batch_job_active_seconds_count{job=\"safeoo-app\", instance=~\"$instance\"}) > bool 0 or vector(0))",
           "refId": "A"
         }
       ]
@@ -295,7 +435,7 @@
     {
       "type": "row",
       "title": "처리량과 응답 시간",
-      "id": 6,
+      "id": 8,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -308,12 +448,12 @@
     {
       "type": "timeseries",
       "title": "TPS",
-      "id": 7,
+      "id": 9,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "VU를 늘려도 이 선이 더 오르지 않으면 포화",
+      "description": "VU를 늘려도 성공 선이 더 오르지 않으면 포화. 4xx는 세션 만료(401) 등 k6에서도 실패로 세는 응답",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -330,6 +470,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -351,8 +494,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", status!~\"5..\"}[1m]))",
-          "legendFormat": "정상",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m]))",
+          "legendFormat": "성공",
           "refId": "A"
         },
         {
@@ -360,21 +503,30 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", status=~\"5..\"}[1m])) or vector(0)",
-          "legendFormat": "5xx",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=\"CLIENT_ERROR\"}[1m])) or vector(0)",
+          "legendFormat": "4xx",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=\"SERVER_ERROR\"}[1m])) or vector(0)",
+          "legendFormat": "5xx",
+          "refId": "C"
         }
       ]
     },
     {
       "type": "timeseries",
-      "title": "응답 시간",
-      "id": 8,
+      "title": "응답 시간 (점선: p95 기준 1초 평소 · 2초 배치 중)",
+      "id": 10,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "",
+      "description": "성공 응답만. 보라색 음영은 배치 실행 구간으로, 그 안에서는 2초 기준을 적용한다",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -391,7 +543,27 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "dashed"
             }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
           }
         },
         "overrides": []
@@ -412,7 +584,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_sum{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m])) / sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m]))",
+          "expr": "sum(rate(http_server_requests_seconds_sum{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m])) / sum(rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m]))",
           "legendFormat": "평균",
           "refId": "A"
         },
@@ -421,7 +593,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m])))",
           "legendFormat": "p95",
           "refId": "B"
         },
@@ -430,7 +602,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m])))",
           "legendFormat": "p99",
           "refId": "C"
         }
@@ -438,8 +610,8 @@
     },
     {
       "type": "timeseries",
-      "title": "API별 TPS",
-      "id": 9,
+      "title": "API별 TPS (성공)",
+      "id": 11,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -461,6 +633,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -482,7 +657,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (method, uri) (rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m]))",
+          "expr": "sum by (method, uri) (rate(http_server_requests_seconds_count{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m]))",
           "legendFormat": "{{method}} {{uri}}",
           "refId": "A"
         }
@@ -490,8 +665,8 @@
     },
     {
       "type": "timeseries",
-      "title": "API별 p95",
-      "id": 10,
+      "title": "API별 p95 (성공)",
+      "id": 12,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -513,6 +688,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -534,7 +712,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\"}[1m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"safeoo-app\", instance=~\"$instance\", uri=~\"/api/.*\", uri!~\"/api/auth/.*\", outcome=~\"SUCCESS|REDIRECTION\"}[1m])))",
           "legendFormat": "{{uri}}",
           "refId": "A"
         }
@@ -543,7 +721,7 @@
     {
       "type": "row",
       "title": "DB 커넥션 풀 (Hikari)",
-      "id": 11,
+      "id": 13,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -556,7 +734,7 @@
     {
       "type": "timeseries",
       "title": "커넥션 사용",
-      "id": 12,
+      "id": 14,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -578,6 +756,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -626,7 +807,7 @@
     {
       "type": "timeseries",
       "title": "커넥션을 기다리는 요청",
-      "id": 13,
+      "id": 15,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -648,6 +829,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -678,7 +862,7 @@
     {
       "type": "timeseries",
       "title": "커넥션 획득·사용 시간(평균)",
-      "id": 14,
+      "id": 16,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -700,6 +884,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -739,7 +926,7 @@
     {
       "type": "row",
       "title": "웹 서버 스레드 (Tomcat)와 JVM",
-      "id": 15,
+      "id": 17,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -752,7 +939,7 @@
     {
       "type": "timeseries",
       "title": "Tomcat 스레드",
-      "id": 16,
+      "id": 18,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -774,6 +961,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -813,7 +1003,7 @@
     {
       "type": "timeseries",
       "title": "힙 메모리",
-      "id": 17,
+      "id": 19,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -835,6 +1025,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -874,7 +1067,7 @@
     {
       "type": "timeseries",
       "title": "GC 정지 시간 (초당)",
-      "id": 18,
+      "id": 20,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -896,6 +1089,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -926,7 +1122,7 @@
     {
       "type": "timeseries",
       "title": "CPU 사용률",
-      "id": 19,
+      "id": 21,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -948,6 +1144,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -987,12 +1186,12 @@
     {
       "type": "timeseries",
       "title": "배치 실행",
-      "id": 20,
+      "id": 22,
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "실행 중인 배치. 배치 중 조회 성능(p95 2초) 측정 때 이 구간과 응답 시간을 겹쳐 본다",
+      "description": "Job별 실행 중 개수(transactionIngestJob = 거래 적재). 실행 구간은 모든 그래프에 보라색 음영으로도 표시",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -1009,6 +1208,9 @@
             "showPoints": "never",
             "stacking": {
               "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           }
         },
@@ -1030,7 +1232,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (spring_batch_job_name) (spring_batch_job_active_seconds_active_count{job=\"safeoo-app\", instance=~\"$instance\"})",
+          "expr": "sum by (spring_batch_job_name) (spring_batch_job_active_seconds_count{job=\"safeoo-app\", instance=~\"$instance\"})",
           "legendFormat": "{{spring_batch_job_name}}",
           "refId": "A"
         }
