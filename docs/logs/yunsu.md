@@ -531,3 +531,26 @@
 - 예원 PR(지표 내보내기) merge 전에는 dev 앱에서 수집 대상이 down
 - (해결) 배치 지표 이름은 실제로 `spring_batch_job_active_seconds_count`였다. 추정한 이름이 틀려서, 테스트 DB에 적재를 돌려 확인하고 고쳤다
 - AWS 모니터링 EC2와 배포 스크립트는 `feat/yunsu-aws-deploy`에서 추가
+
+## 2026-12-23 · ⑮ 로컬 Jenkins CI
+
+### 구현
+- `infra/jenkins/`: Jenkins를 내 PC Docker로 실행(127.0.0.1:8081). JDK 17(Gradle 툴체인)·Node 22 포함 이미지, Configuration as Code로 관리자·자격 증명·작업을 코드로 관리
+- 멀티브랜치 파이프라인 `Safeoo CI`: dev와 PR만, 2분마다 저장소 확인(webhook 없음). PR은 dev와 합친 결과로 빌드하고 결과를 PR 체크로 남김
+- `Jenkinsfile`: 백엔드 테스트(실제 PostgreSQL, CI 전용 DB `safeoo_ci`) → 프론트 테스트 → 프론트 포함 jar 빌드·보관
+
+### 결정
+- 로컬 Docker(A안): 추가 비용 없음, 들어오는 연결이 없어 방화벽·webhook 설정이 필요 없음. 대신 PC가 켜져 있을 때만 동작
+- CI 전용 DB 분리: 테스트가 DB를 비우므로 개발용 `safeoo`·`safeoo_test`와 나눔. 실행기 1개로 빌드끼리도 겹치지 않게
+- 비밀값은 Docker secrets(`/run/secrets`)로만 전달: 컨테이너 환경 변수에 없어 빌드 로그·환경에서 보이지 않음. GitHub 토큰은 `infra/jenkins/.env`(Git 제외)
+- CI는 AI 설정을 덮어쓰지 않음: `SAFEOO_AI_ENABLED=false`를 넣었더니 기본값(AI 구현)을 전제로 한 테스트 18개가 실패했다. 테스트는 가짜 서버를 써서 외부 호출이 없다
+
+### 검증
+- 검증 전용 설정(로컬 저장소를 읽기 전용으로 붙임, 커밋 안 함)으로 이 브랜치의 `Jenkinsfile` 실행: 백엔드 422개 통과, 프론트 13개 파일 통과, jar 보관, 2분 12초
+- 설정 적용 확인: 작업 생성, 자격 증명 2개, 익명 접근 403, 비밀값이 환경 변수에 없음, 저장소 확인 동작(dev는 `Jenkinsfile`이 없어 대상 아님)
+- 실제 GitHub 토큰으로 PR 체크 표시는 사용자가 토큰을 넣은 뒤 확인
+
+### 미해결
+- dev에 `infra/jenkins/Jenkinsfile`이 들어가야 dev·PR 빌드가 시작됨
+- 저장소가 현재 공개(PUBLIC)라 읽기는 토큰 없이도 됨. 토큰은 PR 체크 표시에 필요
+- CD(AWS 배포)는 배포 스크립트가 dev에 들어간 뒤 추가
