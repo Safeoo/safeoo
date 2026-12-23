@@ -21,20 +21,21 @@
 
 ```
 [사용자 브라우저] ─┐
-                   ├─HTTPS─▶ [CloudFront] ─┬─ /api/* ──▶ [Internal ALB] ─:8080─▶ [앱 EC2] ─:5432─▶ [RDS]
-[k6 부하 발생기] ──┘                        └─ 그 외 ───▶ [S3 (Vue 빌드 결과)]
+                   ├─HTTPS─▶ [CloudFront] ─┬─ /api/* ──────▶ [Internal ALB] ─:8080─▶ [앱 EC2] ─:5432─▶ [RDS]
+[k6 부하 발생기] ──┘                        ├─ /grafana/* ──▶ [Internal ALB] ─:3000─▶ [모니터링 EC2 Grafana]
+                                            └─ 그 외 ───────▶ [S3 (Vue 빌드 결과)]
 CloudWatch: CloudFront·ALB·EC2·RDS 지표 → 대시보드 1개
 ```
 
 | 구성 요소 | 사양 | 위치 | 역할 |
 |---|---|---|---|
-| CloudFront | 배포 1개, 기본 도메인(`*.cloudfront.net`) | 엣지 (글로벌) | 단일 진입점. 화면은 S3, `/api/*`는 ALB로 전달 |
+| CloudFront | 배포 1개, 기본 도메인(`*.cloudfront.net`) | 엣지 (글로벌) | 단일 진입점. 화면은 S3, `/api/*`·`/grafana/*`는 ALB로 전달 |
 | S3 | 버킷 2개 (모두 비공개) | 서울 리전 | 프론트: 정적 파일(Vue 빌드 결과, CloudFront OAC만 읽음). 산출물: 앱 jar, k6 스크립트·결과, 적재 데이터(EC2가 IAM 역할로 내려받음) |
 | Internal ALB | 1개 | private 서브넷 (AZ a·c) | CloudFront VPC origin으로 연결. 수평 확장 실험 때 부하 분산 |
 | 앱 EC2 | **c6i.large** (2 vCPU, 4GB), gp3 20GB | public 서브넷 (AZ a) | Spring Boot 실행(API + Batch 한 앱, DEC-006). JVM 힙 2GB |
 | RDS PostgreSQL | **db.m7g.large** (2 vCPU, 8GB), gp3 50GB, Single-AZ | private 서브넷 AZ a (앱 EC2와 같은 AZ. DB 서브넷 그룹은 AZ a·c) | PostgreSQL 실행. 100만 건 데이터와 인덱스 |
 | 부하 발생기 EC2 | **c6i.large** (2 vCPU, 4GB) | public 서브넷 (AZ c) | k6 실행. 기본은 CloudFront 도메인으로, 보조 측정은 ALB로 직접 요청 |
-| 모니터링 EC2 | **t3.small** (2 vCPU, 2GB) | public 서브넷 (AZ a) | Prometheus(앱 지표 5초 수집)·Grafana(Prometheus + CloudWatch). 들어오는 포트 없음, Session Manager 포트 포워딩으로 접속 |
+| 모니터링 EC2 | **t3.small** (2 vCPU, 2GB) | public 서브넷 (AZ a) | Prometheus(앱 지표 5초 수집)·Grafana(Prometheus + CloudWatch). ALB에서 오는 Grafana(3000)만 받음. Prometheus는 Session Manager 포트 포워딩으로 접속 |
 
 ### 앱과 DB에 t계열을 쓰지 않는 이유
 
@@ -77,6 +78,7 @@ API와 배치(거래 적재)는 한 앱에서 돈다(DEC-006). 부하 테스트�
 | 경로 | 원본 | 캐시 | 전달하는 값 | 비고 |
 |---|---|---|---|---|
 | `/api/*` | Internal ALB (VPC origin) | 안 함 (`CachingDisabled`) | 쿠키, 쿼리 문자열, 헤더 전체(`AllViewer`) | 세션 쿠키와 CSRF 헤더(`X-XSRF-TOKEN`)가 그대로 넘어가야 함. GET 외 메서드 허용 |
+| `/grafana/*` | Internal ALB (VPC origin) → 모니터링 EC2 | 안 함 (`CachingDisabled`) | `AllViewer` | 운영 화면 > 모니터링 탭이 같은 출처로 Grafana를 화면 안에 넣는다. Grafana 로그인 쿠키 전달 |
 | 그 외 (기본) | S3 (OAC) | 함 (`CachingOptimized`) | 없음 | SPA 경로는 CloudFront Function으로 처리 |
 
 **같은 도메인으로 묶는 이유**: 프론트는 `/api`를 같은 출처로 부르고, 로그인은 세션 쿠키(SameSite=Lax)와 CSRF 토큰으로 처리한다(`frontend/src/api/client.js`). CloudFront 도메인 하나 아래에 화면과 API를 함께 두면 지금 코드를 바꾸지 않고 그대로 동작한다. 도메인을 나누면 CORS, 쿠키, CSRF 설정을 고쳐야 한다.
@@ -112,10 +114,11 @@ API와 배치(거래 적재)는 한 앱에서 돈다(DEC-006). 부하 테스트�
 
 | 대상 | 인바운드 허용 |
 |---|---|
-| ALB (리스너 HTTP :80) | CloudFront VPC origin → 80, 부하 발생기 보안 그룹 → 80 (보조 측정용) |
+| ALB (리스너 HTTP :80) | CloudFront VPC origin → 80, 부하 발생기 보안 그룹 → 80 (보조 측정용). 경로 규칙: `/grafana/*` → Grafana 대상 그룹, 그 외 → 앱 |
 | 앱 EC2 | ALB 보안 그룹 → 8080 |
 | RDS | 앱 EC2 보안 그룹 → 5432 |
 | 부하 발생기 | 없음 (아웃바운드로 CloudFront·ALB에 요청) |
+| 모니터링 EC2 | ALB 보안 그룹 → 3000 (Grafana) |
 
 SSH 포트는 열지 않는다. 접속은 SSM Session Manager로 하고, DB 작업(앱 계정 생성, 데이터 적재)은 앱 EC2에 접속해서 한다.
 
@@ -126,6 +129,7 @@ SSH 포트는 열지 않는다. 접속은 SSM Session Manager로 하고, DB 작�
 | RDS 마스터 비밀번호 | Secrets Manager (RDS가 생성·관리, `manage_master_user_password`) | 남지 않음 |
 | 앱 DB 계정(`safeoo_app`) 비밀번호 | SSM Parameter Store SecureString. 배포 단계에서 AWS CLI로 직접 만든다(Terraform 밖) | 남지 않음 |
 | `DEMO_USER_PASSWORD` | 위와 같음 | 남지 않음 |
+| Grafana `admin`·`viewer` 비밀번호 | Parameter Store `/safeoo/grafana/*`. `deploy-monitoring.sh`가 없을 때만 만든다 | 남지 않음 |
 
 - 앱 EC2는 시작할 때 IAM 역할로 Parameter Store에서 값을 읽어 환경 변수로 넘긴다.
 - Terraform state(`*.tfstate`)는 리소스 ID 등을 담으므로 GitHub에 올리지 않는다. 비밀번호를 위처럼 state 밖에 두더라도 마찬가지다. `infra/terraform/.gitignore`에 등록한다.
@@ -149,7 +153,12 @@ AWS 지표는 CloudWatch 대시보드에 모으고, 앱 내부 지표는 모니�
 - ALB의 TargetResponseTime(백엔드 처리 시간)과 비교한다.
 - 같은 스크립트로 ALB에 직접 요청하는 보조 측정(LOADTEST_PLAN §5.1)과 비교한다.
 
-**앱 내부 지표는 백엔드 변경이 필요하다.** Prometheus 레지스트리 의존성과 엔드포인트 노출 설정을 백엔드에 추가한다(예원 담당, 별도 PR). CloudWatch 레지스트리 대신 Prometheus를 쓰는 이유: 5초 단위로 수집할 수 있고, 로컬과 AWS에서 같은 대시보드를 쓸 수 있으며, CloudWatch 사용자 지표 요금이 들지 않는다. `/actuator/prometheus`는 외부에서 닿지 않는다(CloudFront는 `/api/*`만 ALB로 보냄).
+**앱 내부 지표는 백엔드 변경이 필요하다.** Prometheus 레지스트리 의존성과 엔드포인트 노출 설정을 백엔드에 추가한다(예원 담당, 별도 PR). CloudWatch 레지스트리 대신 Prometheus를 쓰는 이유: 5초 단위로 수집할 수 있고, 로컬과 AWS에서 같은 대시보드를 쓸 수 있으며, CloudWatch 사용자 지표 요금이 들지 않는다. `/actuator/prometheus`는 외부에서 닿지 않는다(CloudFront는 `/api/*`·`/grafana/*`만 ALB로 보내고, ALB는 `/grafana/*`만 모니터링 EC2로 보냄).
+
+**화면에서 보기(운영 > 모니터링 탭, 시스템 관리자만)**: Grafana 앱 대시보드를 운영 화면 안에 넣는다(iframe, kiosk 모드).
+- 경로: CloudFront `/grafana/*` → ALB 경로 규칙 → 모니터링 EC2:3000. Grafana는 `/grafana/` 하위 경로로 서빙한다.
+- 인증: AWS Grafana는 익명 접근을 끄고 로그인을 켠다(`infra/monitoring/docker-compose.ec2.yml`). 처음 열 때 읽기 전용 계정 `viewer`로 한 번 로그인한다. 앱 로그인과 따로라서 두 번 로그인하지만, 앱이 Grafana 요청을 대신 넘기면 그 요청이 앱 지표(TPS·지연)에 섞여 측정을 흐린다.
+- 로컬: Vite가 `/grafana`를 로컬 Grafana(3000)로 넘긴다. 로컬 Grafana는 로그인 없이 쓴다.
 
 ## 7. 비용
 

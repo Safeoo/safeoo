@@ -83,7 +83,7 @@ unset PGPASSWORD APP_PW
 
 스크립트: `infra/scripts/deploy-backend.sh`, `deploy-frontend.sh`. 더미 데이터 적재는 `load-data.sh`, 부하 테스트 실행은 `run-loadtest.sh`(`infra/scripts/README.md`).
 
-모니터링(Prometheus·Grafana)은 `deploy-monitoring.sh`로 띄운다. Grafana는 외부에 열지 않고 Session Manager 포트 포워딩으로 내 PC의 http://localhost:3000 에서 본다. 컨테이너 안 Grafana가 IAM 역할로 CloudWatch를 읽도록 모니터링 EC2의 IMDSv2 홉 제한을 2로 둔다.
+모니터링(Prometheus·Grafana)은 `deploy-monitoring.sh`로 띄운다. Grafana는 CloudFront `/grafana/*` → ALB 경로 규칙 → 모니터링 EC2:3000 으로 열리고, 로그인이 필요하다(운영 > 모니터링 탭). Prometheus는 Session Manager 포트 포워딩으로만 본다. 컨테이너 안 Grafana가 IAM 역할로 CloudWatch를 읽도록 모니터링 EC2의 IMDSv2 홉 제한을 2로 둔다.
 
 ## 5. 측정 조건 바꾸기
 
