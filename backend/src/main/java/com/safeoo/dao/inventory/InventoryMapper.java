@@ -62,10 +62,62 @@ public interface InventoryMapper {
     List<SummaryBalance> findSummary(@Param("filter") Filter filter, @Param("bySite") boolean bySite,
                                      @Param("limit") int limit, @Param("offset") long offset);
 
-    @Select("<script> SELECT COUNT(DISTINCT " + GROUP_KEY + ") " + VISIBLE_BALANCES + "</script>")
+    // 그룹 수 = 보이는 잔량이 하나라도 있는 사업장·품목 수. 전체 잔량을 조인해 DISTINCT로 세지 않고,
+    // 사업장(25)·품목(1,000)마다 EXISTS로 첫 행만 찾는다(로컬 100만 건: 사업장 204ms→3ms, 품목 312ms→14ms).
+    String BALANCE_CONDITIONS = """
+              <if test="filter.itemCode != null">AND i.item_code = #{filter.itemCode}</if>
+              <if test="filter.lotNo != null">AND l.lot_no = #{filter.lotNo}</if>
+            """ + NONZERO_FILTER;
+
+    @Select("<script>" + """
+            <choose>
+              <when test="bySite">
+                SELECT COUNT(*) FROM site s
+                WHERE EXISTS (
+                  SELECT 1 FROM inventory_balance b
+                  JOIN lot l ON l.lot_id = b.lot_id
+                  JOIN item i ON i.item_id = l.item_id
+                  WHERE b.site_id = s.site_id
+            """ + BALANCE_CONDITIONS + """
+                )
+                <if test="filter.siteCode != null">AND s.site_code = #{filter.siteCode}</if>
+              </when>
+              <otherwise>
+                SELECT COUNT(*) FROM item i
+                WHERE EXISTS (
+                  SELECT 1 FROM lot l
+                  JOIN inventory_balance b ON b.lot_id = l.lot_id
+                  JOIN site s ON s.site_id = b.site_id
+                  WHERE l.item_id = i.item_id
+                  <if test="filter.siteCode != null">
+                    AND b.site_id = (SELECT site_id FROM site WHERE site_code = #{filter.siteCode})
+                  </if>
+            """ + BALANCE_CONDITIONS + """
+                )
+              </otherwise>
+            </choose>
+            </script>
+            """)
     long countSummary(@Param("filter") Filter filter, @Param("bySite") boolean bySite);
 
-    @Select("<script> SELECT MAX(b.updated_at) " + FROM_BALANCES + "</where></script>")
+    // 품목·LOT 조건이 없으면 잔량 테이블만 본다. 잔량 행은 적재가 사업장·LOT을 확정한 뒤에만 만들어
+    // 조인해도 빠지는 행이 없다(로컬 100만 건: 98ms→14ms).
+    @Select("<script>" + """
+            <choose>
+              <when test="filter.itemCode == null and filter.lotNo == null">
+                SELECT MAX(b.updated_at) FROM inventory_balance b
+                <if test="filter.siteCode != null">
+                  WHERE b.site_id = (SELECT site_id FROM site WHERE site_code = #{filter.siteCode})
+                </if>
+              </when>
+              <otherwise>
+                SELECT MAX(b.updated_at)
+            """ + FROM_BALANCES + """
+                </where>
+              </otherwise>
+            </choose>
+            </script>
+            """)
     LocalDateTime findDataAsOf(@Param("filter") Filter filter);
 
     @Select("<script>" + LOT_COLUMNS + EXPIRY_FILTER + """
