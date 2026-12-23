@@ -51,7 +51,8 @@ final class ApiAccessRules {
 
             // F05 회수 건
             .requestMatchers(HttpMethod.GET, "/api/recalls", "/api/recalls/*").hasAnyRole(QA, ADM)
-            .requestMatchers(HttpMethod.POST, "/api/recalls", "/api/recalls/*/block-requests").hasRole(QA)
+            .requestMatchers(HttpMethod.POST, "/api/recalls", "/api/recalls/*/block-requests",
+                    "/api/recalls/*/targets/refresh").hasRole(QA)
             .requestMatchers(HttpMethod.PUT, "/api/recalls/*/lots").hasRole(QA)
             .requestMatchers(HttpMethod.PATCH, "/api/recalls/*/status", "/api/recalls/*/targets/*").hasRole(QA)
 
