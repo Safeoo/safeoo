@@ -1,0 +1,66 @@
+// Safeoo CI: 백엔드 테스트 → 프론트 테스트 → 빌드(프론트를 jar에 포함).
+// 백엔드 테스트는 실제 PostgreSQL을 쓴다(H2 금지). 로컬 Docker DB의 CI 전용 DB(safeoo_ci)에 붙는다.
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    environment {
+        // Gradle 툴체인이 JDK 17을 요구한다
+        JAVA_HOME = '/opt/jdk17'
+        DB_HOST = 'host.docker.internal'
+        DB_PORT = '5432'
+        DB_NAME = 'safeoo_ci'
+        DB_USERNAME = 'safeoo_app'
+        DB_PASSWORD = credentials('safeoo-db-password')
+        SAFEOO_AI_ENABLED = 'false'
+        // 빌드마다 내려받지 않게 Jenkins 홈에 캐시
+        GRADLE_USER_HOME = "${JENKINS_HOME}/caches/gradle"
+        npm_config_cache = "${JENKINS_HOME}/caches/npm"
+    }
+
+    stages {
+        stage('백엔드 테스트') {
+            steps {
+                dir('backend') {
+                    sh 'chmod +x gradlew && ./gradlew --no-daemon test'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'backend/build/test-results/test/*.xml'
+                }
+            }
+        }
+
+        stage('프론트 테스트') {
+            steps {
+                dir('frontend') {
+                    sh 'npm ci --no-audit --no-fund && npm test'
+                }
+            }
+        }
+
+        stage('빌드') {
+            steps {
+                // 프론트 빌드 결과가 backend/src/main/resources/static/에 생겨 jar에 들어간다
+                dir('frontend') {
+                    sh 'npm run build'
+                }
+                dir('backend') {
+                    sh './gradlew --no-daemon bootJar'
+                }
+            }
+            post {
+                success {
+                    archiveArtifacts artifacts: 'backend/build/libs/*.jar', excludes: 'backend/build/libs/*-plain.jar', fingerprint: true
+                }
+            }
+        }
+    }
+}

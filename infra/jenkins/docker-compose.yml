@@ -1,0 +1,36 @@
+# 로컬 CI(Jenkins). 127.0.0.1:8081에만 연다(앱 8080과 겹치지 않게).
+# 비밀값은 Docker secrets로만 넘긴다(/run/secrets). 컨테이너 환경 변수에는 넣지 않아 빌드에서 보이지 않는다.
+#   DB_PASSWORD: 루트 .env, GITHUB_USER·GITHUB_TOKEN·JENKINS_ADMIN_PASSWORD: infra/jenkins/.env(Git 제외)
+# 실행(infra/jenkins에서): docker compose --env-file ../../.env --env-file .env up -d --build
+name: safeoo-jenkins
+
+services:
+  jenkins:
+    build: .
+    environment:
+      CASC_JENKINS_CONFIG: /var/jenkins_config/jenkins.yaml
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false
+      GITHUB_USER: ${GITHUB_USER:?infra/jenkins/.env에 GITHUB_USER를 채우세요}
+    secrets:
+      - DB_PASSWORD
+      - GITHUB_TOKEN
+      - JENKINS_ADMIN_PASSWORD
+    volumes:
+      - ./casc:/var/jenkins_config:ro
+      - jenkins-home:/var/jenkins_home
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - 127.0.0.1:8081:8080
+    restart: unless-stopped
+
+secrets:
+  DB_PASSWORD:
+    environment: DB_PASSWORD
+  GITHUB_TOKEN:
+    environment: GITHUB_TOKEN
+  JENKINS_ADMIN_PASSWORD:
+    environment: JENKINS_ADMIN_PASSWORD
+
+volumes:
+  jenkins-home:

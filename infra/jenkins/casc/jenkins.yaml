@@ -1,0 +1,38 @@
+# Jenkins 설정(Configuration as Code). ${...} 비밀값은 /run/secrets/<이름> 파일에서 읽는다.
+jenkins:
+  systemMessage: "Safeoo 로컬 CI. dev와 PR을 2분마다 확인해 백엔드·프론트 테스트와 빌드를 돌린다."
+  # 테스트가 CI 전용 DB(safeoo_ci)를 비우므로 빌드는 한 번에 하나만
+  numExecutors: 1
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: github-token
+              description: "GitHub: 저장소 읽기, 커밋 상태 쓰기"
+              username: "${GITHUB_USER}"
+              password: "${GITHUB_TOKEN}"
+          - string:
+              scope: GLOBAL
+              id: safeoo-db-password
+              description: "로컬 PostgreSQL 앱 계정(CI 전용 DB safeoo_ci)"
+              secret: "${DB_PASSWORD}"
+
+unclassified:
+  location:
+    url: "http://localhost:8081/"
+
+jobs:
+  - file: /var/jenkins_config/jobs.groovy
