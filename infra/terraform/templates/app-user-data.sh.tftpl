@@ -1,0 +1,74 @@
+#!/bin/bash
+# 앱 EC2 초기 설정. Java·CloudWatch Agent 설치와 systemd 서비스 등록까지만 한다.
+# 앱 jar는 배포할 때 S3에 올리고 서비스를 (재)시작하면 start.sh가 내려받는다.
+set -euo pipefail
+
+dnf install -y java-17-amazon-corretto-headless amazon-cloudwatch-agent jq
+# DB 작업(앱 계정 생성, 데이터 적재)용 psql. 버전이 없으면 하나 낮은 것
+dnf install -y postgresql17 || dnf install -y postgresql16 || true
+
+# 메모리 지표(mem_used_percent)
+cat > /opt/aws/amazon-cloudwatch-agent/etc/safeoo-agent.json <<'JSON'
+${agent_config}
+JSON
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/safeoo-agent.json
+
+useradd --system --home-dir /opt/safeoo --shell /sbin/nologin safeoo || true
+mkdir -p /opt/safeoo/data/inbox /opt/safeoo/data/archive /opt/safeoo/data/error
+
+# 비밀이 아닌 설정. 비밀값은 start.sh가 Parameter Store에서 읽는다(ARCHITECTURE.md §5)
+cat > /opt/safeoo/app.env <<'ENV'
+DB_HOST=${db_host}
+DB_PORT=5432
+DB_NAME=safeoo
+DB_USERNAME=safeoo_app
+INGEST_DATA_DIR=/opt/safeoo/data
+INGEST_CRON=${ingest_cron}
+# 공고 수집(I0490) 스케줄(기본 매일 19:30)은 끈다. 측정 중 외부 API 호출과 배치가 끼어들지 않게 한다.
+# fixture 모드는 저장소의 fixtures/ 폴더가 필요해 쓰지 않는다
+RECALL_CRON=-
+I0490_MODE=http
+SAFEOO_AI_ENABLED=false
+# Actuator 노출 범위(health, prometheus)는 application.yml에서만 정한다. 여기서 덮어쓰면 모니터링 EC2가 지표를 수집하지 못한다
+ENV
+
+cat > /opt/safeoo/start.sh <<'SH'
+#!/bin/bash
+set -euo pipefail
+param() {
+  aws ssm get-parameter --region ${region} --with-decryption --name "$1" \
+    --query Parameter.Value --output text
+}
+aws s3 cp --only-show-errors ${jar_s3_uri} /opt/safeoo/app.jar
+DB_PASSWORD="$(param /${project}/app/db-password)"
+DEMO_USER_PASSWORD="$(param /${project}/app/demo-user-password)"
+export DB_PASSWORD DEMO_USER_PASSWORD
+exec java -Xms${jvm_heap} -Xmx${jvm_heap} -XX:+UseG1GC -jar /opt/safeoo/app.jar
+SH
+chmod 750 /opt/safeoo/start.sh
+chown -R safeoo:safeoo /opt/safeoo
+
+cat > /etc/systemd/system/safeoo.service <<'UNIT'
+[Unit]
+Description=Safeoo Spring Boot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=safeoo
+WorkingDirectory=/opt/safeoo
+EnvironmentFile=/opt/safeoo/app.env
+ExecStart=/opt/safeoo/start.sh
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=10
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+# jar가 아직 없으므로 시작은 하지 않는다. 첫 배포 때 시작한다
+systemctl daemon-reload
+systemctl enable safeoo

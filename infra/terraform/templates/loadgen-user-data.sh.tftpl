@@ -1,0 +1,33 @@
+#!/bin/bash
+# 부하 발생기 초기 설정. k6·CloudWatch Agent 설치, 연결 수 한도 조정, 실행 환경 파일 작성.
+set -euo pipefail
+
+dnf install -y amazon-cloudwatch-agent python3
+dnf install -y https://dl.k6.io/rpm/repo.rpm
+dnf install -y k6
+
+# 메모리 지표. 부하 발생기가 먼저 한계에 닿지 않았는지 본다(LOADTEST_PLAN §6)
+cat > /opt/aws/amazon-cloudwatch-agent/etc/safeoo-agent.json <<'JSON'
+${agent_config}
+JSON
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/safeoo-agent.json
+
+# VU가 수백 개로 늘어도 소켓이 모자라지 않게
+cat > /etc/sysctl.d/90-loadgen.conf <<'SYSCTL'
+net.ipv4.ip_local_port_range = 1024 65535
+net.ipv4.tcp_tw_reuse = 1
+SYSCTL
+sysctl --system
+cat > /etc/security/limits.d/90-loadgen.conf <<'LIMITS'
+*    soft nofile 65536
+*    hard nofile 65536
+LIMITS
+
+# 실행 환경. 스크립트는 S3에서 받는다: aws s3 sync s3://${artifacts}/loadtest/ ~/loadtest/
+cat > /etc/profile.d/loadtest.sh <<'ENV'
+export AWS_REGION=${region}
+export LOADTEST_ARTIFACTS=s3://${artifacts}
+export LOADTEST_CLOUDFRONT_URL=${cloudfront_url}
+export LOADTEST_ALB_URL=${alb_url}
+ENV

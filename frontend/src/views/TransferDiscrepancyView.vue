@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import CardUpdateNotice from '../components/CardUpdateNotice.vue'
 import { api } from '../api/client.js'
 
 const route = useRoute()
@@ -87,6 +88,7 @@ const kst = new Intl.DateTimeFormat('ko-KR', {
     <template v-else-if="result">
       <div class="transfer-meta" aria-live="polite">
         <strong>전체 {{ number.format(result.total) }}건</strong>
+        <CardUpdateNotice :result="result" />
         <span class="muted">원천 기준 시각
           <time v-if="result.dataAsOf" :datetime="result.dataAsOf">{{ kst.format(new Date(result.dataAsOf)) }} (KST)</time>
           <span v-else>없음</span>

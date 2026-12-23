@@ -1,0 +1,11 @@
+# state에는 리소스 ID와 출력값이 들어간다. GitHub에 올리지 않는다(docs/infra/ARCHITECTURE.md §5)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+# 계정별 값. 예시 파일만 올린다
+*.tfvars
+!terraform.tfvars.example
