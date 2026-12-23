@@ -14,7 +14,9 @@ MON="$(tf_out monitoring_instance_id)"
 ARTIFACTS="$(tf_out artifacts_bucket)"
 read -r -a IPS <<< "$(tf_out app_private_ips_text)"
 
-TMP="$(mktemp -d)"
+# 임시 파일은 저장소의 data/(Git 제외) 아래에 둔다. Git Bash의 /tmp는 Windows용 AWS CLI가 찾지 못할 수 있다
+TMP="$ROOT/data/tmp-monitoring"
+rm -rf "$TMP" && mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 {
   cat <<'YAML'
