@@ -13,6 +13,7 @@ import ReportsView from './views/ReportsView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 import ForbiddenView from './views/ForbiddenView.vue'
 import NotFoundView from './views/NotFoundView.vue'
+import RecallView from './views/RecallView.vue'
 import TraceView from './views/TraceView.vue'
 
 // 각 화면 담당자는 PlaceholderView 자리를 자기 화면 컴포넌트로 바꾼다. 경로·권한(meta.roles)은 roles.js의 MENU에서 온다.
@@ -24,6 +25,7 @@ const screens = {
   '/notices': NoticeListView,
   '/reports': ReportsView,
   '/ops': OpsView,
+  '/recalls': RecallView,
   '/trace': TraceView,
 }
 
@@ -46,6 +48,7 @@ export const routes = [
   { path: '/', redirect: '/dashboard' },
   { path: '/login', component: LoginView, meta: { public: true, guestOnly: true, bare: true } },
   ...menuRoutes,
+  { path: '/recalls/:id', component: RecallView, meta: { roles: MENU.find(m => m.path === '/recalls').roles } },
   ...detailRoutes,
   { path: '/forbidden', component: ForbiddenView },
   { path: '/:pathMatch(.*)*', component: NotFoundView, meta: { public: true } },
