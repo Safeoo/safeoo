@@ -25,7 +25,9 @@ DB_NAME=safeoo
 DB_USERNAME=safeoo_app
 INGEST_DATA_DIR=/opt/safeoo/data
 INGEST_CRON=${ingest_cron}
-# 공고 수집(I0490)은 자동 실행 스케줄이 없어 측정 중 호출되지 않는다. fixture 모드는 저장소의 fixtures/ 폴더가 필요해 쓰지 않는다
+# 공고 수집(I0490) 스케줄(기본 매일 19:30)은 끈다. 측정 중 외부 API 호출과 배치가 끼어들지 않게 한다.
+# fixture 모드는 저장소의 fixtures/ 폴더가 필요해 쓰지 않는다
+RECALL_CRON=-
 I0490_MODE=http
 SAFEOO_AI_ENABLED=false
 MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,metrics
