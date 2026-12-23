@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.RiskBriefDao">
+
+    <!--
+        보고 대상 공고: 보고 일자 00:00 이후 처음 수집했거나 내용이 바뀐 공고(생성 시각까지).
+        끝을 두지 않는 이유: 실패한 날짜를 다음 날 재시작하면 그때 수집한 공고도 그 날짜 브리핑에 들어가야 한다
+    -->
+    <sql id="inDay">
+        (n.first_seen_at &gt;= #{from} OR n.last_changed_at &gt;= #{from})
+    </sql>
+
+    <resultMap id="notice" type="com.safeoo.dao.RiskBriefDao$BriefNotice">
+        <constructor>
+            <idArg column="notice_id" javaType="_long"/>
+            <arg column="rtrvldsuse_seq" javaType="string"/>
+            <arg column="product_name" javaType="string"/>
+            <arg column="business_name" javaType="string"/>
+            <arg column="grade_name" javaType="string"/>
+            <arg column="reason" javaType="string"/>
+            <arg column="first_seen_at" javaType="java.time.LocalDateTime"/>
+            <arg column="is_new" javaType="_boolean"/>
+            <arg column="match_status" javaType="string"/>
+            <arg column="ai_status" javaType="string"/>
+            <arg column="summary" javaType="string"/>
+            <arg column="hazard_type" javaType="string"/>
+            <arg column="severity_hint" javaType="string"/>
+            <arg column="pending_count" javaType="_int"/>
+            <arg column="accepted_count" javaType="_int"/>
+            <arg column="rejected_count" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findNotices" resultMap="notice">
+        SELECT n.notice_id, n.rtrvldsuse_seq, n.prdtnm AS product_name, n.bsshnm AS business_name,
+               n.rtrvl_grdcd_nm AS grade_name, n.rtrvlprvns AS reason, n.first_seen_at,
+               (n.first_seen_at &gt;= #{from}) AS is_new,
+               n.match_status, n.ai_status,
+               CASE WHEN n.ai_status = 'SUCCESS' THEN n.ai_summary ->> 'summary' END AS summary,
+               CASE WHEN n.ai_status = 'SUCCESS' THEN n.ai_summary ->> 'hazardType' END AS hazard_type,
+               CASE WHEN n.ai_status = 'SUCCESS' THEN n.ai_summary ->> 'severityHint' END AS severity_hint,
+               (SELECT count(*) FROM match_candidate c WHERE c.notice_id = n.notice_id AND c.status = 'PENDING') AS pending_count,
+               (SELECT count(*) FROM match_candidate c WHERE c.notice_id = n.notice_id AND c.status = 'ACCEPTED') AS accepted_count,
+               (SELECT count(*) FROM match_candidate c WHERE c.notice_id = n.notice_id AND c.status = 'REJECTED') AS rejected_count
+        FROM recall_notice n
+        WHERE <include refid="inDay"/>
+        ORDER BY n.first_seen_at DESC, n.notice_id DESC
+    </select>
+
+    <resultMap id="impact" type="com.safeoo.dao.RiskBriefDao$AcceptedImpact">
+        <constructor>
+            <idArg column="candidate_id" javaType="_long"/>
+            <arg column="rtrvldsuse_seq" javaType="string"/>
+            <arg column="notice_product_name" javaType="string"/>
+            <arg column="item_code" javaType="string"/>
+            <arg column="item_name" javaType="string"/>
+            <arg column="item_type" javaType="string"/>
+            <arg column="unit" javaType="string"/>
+            <arg column="virtual_item" javaType="_boolean"/>
+            <arg column="stock_lots" javaType="_int"/>
+            <arg column="stock_sites" javaType="_int"/>
+            <arg column="stock_qty" javaType="java.math.BigDecimal"/>
+            <arg column="deliveries" javaType="_int"/>
+            <arg column="customers" javaType="_int"/>
+            <arg column="delivered_qty" javaType="java.math.BigDecimal"/>
+            <arg column="product_lots" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <!--
+        영향 범위는 품목 전체 LOT 기준이다. 공고의 제조일·소비기한으로 LOT을 좁히는 것은 회수 건(F05-05)에서 한다.
+        납품은 DELIVERY 거래(qty_delta 음수)의 합을 양수로, 납품처는 거래 상대 코드 수로 센다
+    -->
+    <select id="findAcceptedImpacts" resultMap="impact">
+        SELECT c.candidate_id, n.rtrvldsuse_seq, n.prdtnm AS notice_product_name, i.item_code, i.name AS item_name,
+               i.item_type, i.unit, COALESCE(i.is_recall_linked, FALSE) AS virtual_item,
+               COALESCE(s.lots, 0) AS stock_lots, COALESCE(s.sites, 0) AS stock_sites, COALESCE(s.qty, 0) AS stock_qty,
+               COALESCE(d.cnt, 0) AS deliveries, COALESCE(d.customers, 0) AS customers, COALESCE(d.qty, 0) AS delivered_qty,
+               COALESCE(g.product_lots, 0) AS product_lots
+        FROM match_candidate c
+        JOIN recall_notice n ON n.notice_id = c.notice_id
+        JOIN item i ON i.item_id = c.item_id
+        LEFT JOIN LATERAL (
+            SELECT count(DISTINCT b.lot_id) AS lots, count(DISTINCT b.site_id) AS sites, sum(b.qty) AS qty
+            FROM inventory_balance b JOIN lot l ON l.lot_id = b.lot_id
+            WHERE l.item_id = i.item_id AND b.qty &gt; 0) s ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT count(*) AS cnt, count(DISTINCT t.counterparty_code) AS customers, -sum(t.qty_delta) AS qty
+            FROM inventory_txn t JOIN lot l ON l.lot_id = t.lot_id
+            WHERE l.item_id = i.item_id AND t.txn_type = 'DELIVERY') d ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT count(DISTINCT gg.product_lot_id) AS product_lots
+            FROM lot_genealogy gg JOIN lot l ON l.lot_id = gg.material_lot_id
+            WHERE l.item_id = i.item_id) g ON TRUE
+        WHERE c.status = 'ACCEPTED'
+          AND (<include refid="inDay"/> OR c.reviewed_at &gt;= #{from})
+        ORDER BY n.first_seen_at DESC, c.candidate_id
+    </select>
+
+    <select id="countPendingReviewNotices" resultType="long">
+        SELECT count(*) FROM recall_notice n
+        WHERE EXISTS (SELECT 1 FROM match_candidate c WHERE c.notice_id = n.notice_id AND c.status = 'PENDING')
+    </select>
+</mapper>

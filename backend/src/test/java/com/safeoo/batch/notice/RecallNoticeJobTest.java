@@ -1,7 +1,14 @@
 package com.safeoo.batch.notice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -12,19 +19,31 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import javax.sql.DataSource;
+
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.util.FileSystemUtils;
 import org.springframework.web.client.ResourceAccessException;
 
+import com.safeoo.ai.MatchResult;
+import com.safeoo.ai.MatchResult.AiCandidate;
+import com.safeoo.ai.MatchResult.Attempt;
+import com.safeoo.ai.NoticeMatcher;
 import com.safeoo.ai.NoticeSummarizer;
 import com.safeoo.ai.SummaryResult;
 import com.safeoo.domain.notice.NoticeSummary;
@@ -32,13 +51,13 @@ import com.safeoo.domain.notice.NoticeSummary.HazardType;
 import com.safeoo.domain.notice.NoticeSummary.Severity;
 import com.safeoo.domain.notice.RecallNotice;
 import com.safeoo.service.notice.RecallNoticeService;
+import com.safeoo.service.notice.RecallNoticeService.AlreadyRunningException;
 import com.safeoo.service.notice.i0490.I0490Client;
 import com.safeoo.service.notice.i0490.I0490Fixtures;
 import com.safeoo.service.notice.i0490.I0490Page;
 import com.safeoo.service.notice.i0490.I0490Row;
-
 /**
- * recallNoticeJob 통합 테스트 (실제 PostgreSQL). 장애 복구 시나리오 RC-11~15, RC-21~23, RC-26
+ * recallNoticeJob 통합 테스트 (실제 PostgreSQL). 장애 복구 시나리오 RC-11~16, RC-21~24, RC-26
  * (docs/RECOVERY_SCENARIOS.md)를 확인한다. I0490과 LLM은 가짜 구현으로 바꾸고, 입력은 실제 응답 fixture 5건을 쓴다.
  *
  * <p>fixture 5건 중 규칙 매칭되는 것: 3000238495(바코드 8809292031349), 3000238380(바코드는 없는 품목이라
@@ -63,6 +82,15 @@ class RecallNoticeJobTest {
     @Autowired
     FakeSummarizer summarizer;
 
+    @Autowired
+    FakeMatcher matcher;
+
+    @Autowired
+    DataSource dataSource;
+
+    @Value("${safeoo.report.dir}")
+    String reportDir;
+
     List<I0490Row> rows;
 
     @TestConfiguration
@@ -79,19 +107,28 @@ class RecallNoticeJobTest {
         FakeSummarizer fakeSummarizer() {
             return new FakeSummarizer();
         }
+
+        @Bean
+        @Primary
+        FakeMatcher fakeMatcher() {
+            return new FakeMatcher();
+        }
     }
 
     @BeforeEach
     void reset() {
-        jdbc.execute("TRUNCATE recall_notice, match_candidate, ai_call_log, item RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE recall_notice, match_candidate, ai_call_log, item, report RESTART IDENTITY CASCADE");
+        FileSystemUtils.deleteRecursively(Path.of(reportDir).toFile());
         jdbc.execute("TRUNCATE batch_step_execution_context, batch_step_execution, batch_job_execution_context, "
                 + "batch_job_execution_params, batch_job_execution, batch_job_instance CASCADE");
         jdbc.update("INSERT INTO item (item_code, item_type, name, unit, barcode, report_no) VALUES "
                 + "('P-BAR', 'PRODUCT', '바코드 품목', 'EA', '8809292031349', NULL), "
-                + "('P-RPT', 'PRODUCT', '보고번호 품목', 'EA', '0000000000000', '2022044234212')");
+                + "('P-RPT', 'PRODUCT', '보고번호 품목', 'EA', '0000000000000', '2022044234212'), "
+                + "('P-AI', 'PRODUCT', '양념 돼지갈비 1kg', 'EA', NULL, NULL)");
         rows = I0490Fixtures.rows("page_ok_sample");
         i0490.reset(rows);
         summarizer.reset();
+        matcher.reset();
     }
 
     @Test
@@ -269,6 +306,197 @@ class RecallNoticeJobTest {
         assertThat(count("match_candidate")).isEqualTo(2);
     }
 
+    @Test
+    @DisplayName("F06-02: 규칙 매칭이 안 된 공고만 AI 매칭. 후보가 있으면 AI_CANDIDATES(PENDING 후보), 없으면 NO_MATCH")
+    void aiMatch() throws Exception {
+        matcher.enabled = true;
+        matcher.candidates.put("3000238597", List.of("P-AI"));
+
+        JobExecution run = service.run(RUN_DATE);
+
+        assertThat(run.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(matcher.calls).containsExactlyInAnyOrder("3000238597", "3000238270", "3000238196")
+                .doesNotContain(BARCODE_SEQ, REPORT_NO_SEQ);
+        assertThat(matcher.summaries).allMatch("요약"::equals);
+        assertThat(matchStatuses()).containsEntry("3000238597", "AI_CANDIDATES")
+                .containsEntry("3000238270", "NO_MATCH")
+                .containsEntry(BARCODE_SEQ, "RULE_MATCHED");
+        assertThat(jdbc.queryForMap("SELECT c.method, c.status, c.confidence, c.evidence FROM match_candidate c "
+                + "JOIN recall_notice n USING (notice_id) WHERE n.rtrvldsuse_seq = '3000238597'"))
+                .containsEntry("method", "AI").containsEntry("status", "PENDING")
+                .containsEntry("confidence", new BigDecimal("0.800"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call_log WHERE purpose = 'AI_MATCH' "
+                + "AND tool_calls IS NOT NULL", Integer.class)).isEqualTo(3);
+
+        service.run(RUN_DATE);
+
+        assertThat(matcher.calls).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("RC-24: 매칭이 실패하면 AI_FAILED·후보 0, 3번째 실패면 MANUAL_REQUIRED 후 다시 부르지 않는다")
+    void aiMatchFailures() throws Exception {
+        matcher.enabled = true;
+        matcher.failing.add("3000238597");
+
+        service.run(RUN_DATE);
+
+        assertThat(matchStatuses()).containsEntry("3000238597", "AI_FAILED");
+        assertThat(count("match_candidate")).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call_log WHERE purpose = 'AI_MATCH' "
+                + "AND status = 'RETRY'", Integer.class)).isEqualTo(1);
+
+        service.run(RUN_DATE);
+        service.run(RUN_DATE);
+        assertThat(matchStatuses()).containsEntry("3000238597", "MANUAL_REQUIRED");
+
+        service.run(RUN_DATE);
+
+        assertThat(matcher.calls.stream().filter("3000238597"::equals).count()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("공고 내용이 바뀌면 AI 매칭 실패 횟수를 처음부터 센다")
+    void aiMatchFailuresResetOnChange() throws Exception {
+        matcher.enabled = true;
+        matcher.failing.add("3000238597");
+        service.run(RUN_DATE);
+        service.run(RUN_DATE);
+
+        rows = replace(rows, "3000238597", r -> withReason(r, r.rtrvlprvns() + " (정정)"));
+        i0490.reset(rows);
+        service.run(RUN_DATE.plusDays(1));
+
+        assertThat(matchStatuses()).containsEntry("3000238597", "AI_FAILED");
+    }
+
+    @Test
+    @DisplayName("공고 내용이 바뀌면 이전 내용의 미검토 규칙·AI 후보는 지우고 다시 매칭한다. 검토된 후보와 수동 후보는 남긴다")
+    void changedNoticeDropsStaleMachineCandidates() throws Exception {
+        // given: 1회차 = 규칙 후보 2건(바코드·보고번호), AI 후보 1건
+        matcher.enabled = true;
+        matcher.candidates.put("3000238597", List.of("P-AI"));
+        service.run(RUN_DATE);
+        jdbc.update("UPDATE match_candidate SET status = 'ACCEPTED', reviewed_at = LOCALTIMESTAMP WHERE notice_id = "
+                + "(SELECT notice_id FROM recall_notice WHERE rtrvldsuse_seq = ?)", REPORT_NO_SEQ);
+        jdbc.update("INSERT INTO match_candidate (notice_id, item_id, method, status) VALUES ("
+                + "(SELECT notice_id FROM recall_notice WHERE rtrvldsuse_seq = '3000238597'), "
+                + "(SELECT item_id FROM item WHERE item_code = 'P-BAR'), 'MANUAL', 'PENDING')");
+
+        // when: 세 공고 내용이 바뀐다. 바코드 공고는 바코드가 빠져 규칙에 안 걸리고, AI는 이번엔 후보를 못 찾는다
+        rows = replace(rows, "3000238597", r -> withReason(r, r.rtrvlprvns() + " (정정)"));
+        rows = replace(rows, REPORT_NO_SEQ, r -> withReason(r, r.rtrvlprvns() + " (정정)"));
+        rows = replace(rows, BARCODE_SEQ, r -> withBarcode(r, "미표시"));
+        i0490.reset(rows);
+        matcher.candidates.clear();
+        JobExecution run = service.run(RUN_DATE.plusDays(1));
+
+        // then
+        assertThat(run.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(candidates("3000238597")).containsExactly("P-BAR:MANUAL:PENDING");
+        assertThat(candidates(REPORT_NO_SEQ)).containsExactly("P-RPT:RULE_REPORT_NO:ACCEPTED");
+        assertThat(candidates(BARCODE_SEQ)).isEmpty();
+        assertThat(matchStatuses()).containsEntry("3000238597", "NO_MATCH")
+                .containsEntry(REPORT_NO_SEQ, "RULE_MATCHED")
+                .containsEntry(BARCODE_SEQ, "NO_MATCH");
+        assertThat(count("match_candidate")).isEqualTo(2);
+    }
+
+    // --- F09-01 위험 브리핑 PDF (pdfReportStep) ---
+
+    @Test
+    @DisplayName("F09-01: 수집 Job 마지막에 그날 브리핑 PDF를 만들고 report에 성공으로 남긴다. 요약 실패 공고는 '요약 실패-원문 참조'")
+    void pdfReport_generated() throws Exception {
+        summarizer.failing.add("3000238597");
+
+        JobExecution run = service.run(RUN_DATE);
+
+        assertThat(run.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(stepNames(run)).endsWith("aiMatchStep", "pdfReportStep");
+        Map<String, Object> report = jdbc.queryForMap("SELECT report_type, report_date::text AS d, file_path, status, "
+                + "job_execution_id FROM report");
+        assertThat(report).containsEntry("report_type", "RISK_BRIEF").containsEntry("d", "2026-12-16")
+                .containsEntry("file_path", "2026/20261216_risk_brief.pdf").containsEntry("status", "SUCCESS")
+                .containsEntry("job_execution_id", run.getId());
+        String text = pdfText(Path.of(reportDir, "2026", "20261216_risk_brief.pdf"));
+        assertThat(text).contains("일일 위험 브리핑 · 2026-12-16", "요약 실패-원문 참조", "규칙 일치");
+        assertThat(text.replaceAll("\\s+", " ")).contains("신규 공고 5");
+    }
+
+    @Test
+    @DisplayName("RC-15·F09: 완료한 날짜를 다시 돌리면 같은 보고서 행·파일을 덮어쓴다(행 증가 0)")
+    void pdfReport_rerunOverwrites() throws Exception {
+        service.run(RUN_DATE);
+        String firstCreated = jdbc.queryForObject("SELECT created_at::text FROM report", String.class);
+
+        JobExecution again = service.run(RUN_DATE);
+
+        assertThat(again.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(count("report")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT job_execution_id FROM report", Long.class)).isEqualTo(again.getId());
+        assertThat(jdbc.queryForObject("SELECT created_at::text FROM report", String.class)).isNotEqualTo(firstCreated);
+        try (var files = Files.list(Path.of(reportDir, "2026"))) {
+            assertThat(files.map(f -> f.getFileName().toString())).containsExactly("20261216_risk_brief.pdf");
+        }
+    }
+
+    @Test
+    @DisplayName("PDF를 만들다 실패하면 보고서는 FAILED, Job은 FAILED. 같은 날짜로 재시작하면 pdfReportStep만 다시 돌아 성공한다")
+    void pdfReport_failureThenRestartOnlyPdfStep() throws Exception {
+        // 연도 폴더 자리에 파일이 있어 PDF를 쓸 수 없다(디스크·권한 장애 대신)
+        Files.createDirectories(Path.of(reportDir));
+        Path blocker = Files.writeString(Path.of(reportDir, "2026"), "not a directory");
+
+        JobExecution failed = service.run(RUN_DATE);
+
+        assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(stepStatus(failed, "aiSummaryStep")).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(stepStatus(failed, "pdfReportStep")).isEqualTo(BatchStatus.FAILED);
+        assertThat(jdbc.queryForObject("SELECT status FROM report", String.class)).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT file_path FROM report", String.class)).isNull();
+        Snapshot before = snapshot();
+
+        Files.delete(blocker);
+        JobExecution restarted = service.run(RUN_DATE);
+
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(restarted.getJobInstanceId()).isEqualTo(failed.getJobInstanceId());
+        assertThat(stepNames(restarted)).containsExactly("pdfReportStep");
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(summarizer.calls).hasSize(5);
+        assertThat(jdbc.queryForObject("SELECT status FROM report", String.class)).isEqualTo("SUCCESS");
+        assertThat(Files.isRegularFile(Path.of(reportDir, "2026", "20261216_risk_brief.pdf"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("공고 수집이 이미 돌고 있으면(잠금) 새 실행은 바로 AlreadyRunningException이고 실행 이력도 남기지 않는다")
+    void alreadyRunning_rejected() throws Exception {
+        try (Connection other = dataSource.getConnection(); Statement st = other.createStatement()) {
+            st.execute("SELECT pg_advisory_lock(5200051)");
+
+            assertThatThrownBy(() -> service.run(RUN_DATE)).isInstanceOf(AlreadyRunningException.class);
+            assertThat(count("batch_job_execution")).isZero();
+
+            st.execute("SELECT pg_advisory_unlock(5200051)");
+        }
+        assertThat(service.run(RUN_DATE).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+    }
+
+    private static List<String> stepNames(JobExecution execution) {
+        return execution.getStepExecutions().stream().map(StepExecution::getStepName).toList();
+    }
+
+    private static BatchStatus stepStatus(JobExecution execution, String step) {
+        return execution.getStepExecutions().stream().filter(s -> s.getStepName().equals(step)).findFirst()
+                .orElseThrow().getStatus();
+    }
+
+    private static String pdfText(Path pdf) throws IOException {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            return new PDFTextStripper().getText(doc);
+        }
+    }
+
     // --- 결과 비교 (RECOVERY_SCENARIOS §1.1 공고 항목 + 후보·요약 상태) ---
 
     record Snapshot(List<String> notices, List<String> candidates, List<String> aiStates) {
@@ -297,6 +525,13 @@ class RecallNoticeJobTest {
         return result;
     }
 
+    /** 공고의 후보를 "품목코드:방법:상태"로 */
+    private List<String> candidates(String seq) {
+        return jdbc.queryForList("SELECT i.item_code || ':' || c.method || ':' || c.status FROM match_candidate c "
+                + "JOIN recall_notice n USING (notice_id) JOIN item i USING (item_id) WHERE n.rtrvldsuse_seq = ? "
+                + "ORDER BY 1", String.class, seq);
+    }
+
     private String lastChangedAt(String seq) {
         return jdbc.queryForObject("SELECT last_changed_at::text FROM recall_notice WHERE rtrvldsuse_seq = ?",
                 String.class, seq);
@@ -309,6 +544,12 @@ class RecallNoticeJobTest {
 
     private static I0490Row withReason(I0490Row r, String reason) {
         return new I0490Row(r.rtrvldsuseSeq(), r.prdtnm(), reason, r.bsshnm(), r.addr(), r.telno(), r.brcdno(),
+                r.frmlcunit(), r.mnfdt(), r.rtrvlplandocRtrvlmthd(), r.distbtmlmt(), r.prdlstType(), r.imgFilePath(),
+                r.prdlstCd(), r.cretDtm(), r.prdlstReportNo(), r.rtrvlGrdcdNm(), r.prdlstCdNm(), r.lcnsNo());
+    }
+
+    private static I0490Row withBarcode(I0490Row r, String barcode) {
+        return new I0490Row(r.rtrvldsuseSeq(), r.prdtnm(), r.rtrvlprvns(), r.bsshnm(), r.addr(), r.telno(), barcode,
                 r.frmlcunit(), r.mnfdt(), r.rtrvlplandocRtrvlmthd(), r.distbtmlmt(), r.prdlstType(), r.imgFilePath(),
                 r.prdlstCd(), r.cretDtm(), r.prdlstReportNo(), r.rtrvlGrdcdNm(), r.prdlstCdNm(), r.lcnsNo());
     }
@@ -348,6 +589,47 @@ class RecallNoticeJobTest {
         }
     }
 
+    /** {@code enabled}가 꺼져 있으면 AI 꺼짐처럼 동작한다(다른 테스트에 영향 없게). 실패 공고는 재요청 후 실패 */
+    static class FakeMatcher implements NoticeMatcher {
+
+        final List<String> calls = new ArrayList<>();
+        final List<String> summaries = new ArrayList<>();
+        final Map<String, List<String>> candidates = new java.util.HashMap<>();
+        final Set<String> failing = new HashSet<>();
+        boolean enabled;
+
+        void reset() {
+            calls.clear();
+            summaries.clear();
+            candidates.clear();
+            failing.clear();
+            enabled = false;
+        }
+
+        @Override
+        public MatchResult match(RecallNotice notice, String summary) {
+            if (!enabled) {
+                return MatchResult.disabled();
+            }
+            String seq = notice.rtrvldsuseSeq();
+            calls.add(seq);
+            summaries.add(summary);
+            String request = "{\"PRDTNM\":\"x\"}";
+            String tools = "[{\"tool\":\"searchProducts\",\"args\":{\"keyword\":\"x\"},\"resultCount\":1}]";
+            if (failing.contains(seq)) {
+                return MatchResult.failed("Tool 결과에 없는 itemCode: X", List.of(
+                        new Attempt("RETRY", request, "{\"candidates\":[]}", tools, 5, "Tool 결과에 없는 itemCode: X"),
+                        new Attempt("FAILED", request, "{\"candidates\":[]}", tools, 5, "Tool 결과에 없는 itemCode: X")),
+                        "v1");
+            }
+            List<AiCandidate> found = candidates.getOrDefault(seq, List.of()).stream()
+                    .map(code -> new AiCandidate(code, new BigDecimal("0.8"), "searchProducts 결과: " + code))
+                    .toList();
+            return MatchResult.success(found, found.isEmpty() ? "관련 품목 없음" : null,
+                    List.of(new Attempt("SUCCESS", request, "{\"candidates\":[]}", tools, 5, null)), "v1");
+        }
+    }
+
     /** 고정 요약을 돌려준다. {@code failing}에 든 공고는 실패 결과 */
     static class FakeSummarizer implements NoticeSummarizer {
 
@@ -369,12 +651,12 @@ class RecallNoticeJobTest {
             calls.add(notice.rtrvldsuseSeq());
             String request = "{\"PRDTNM\":\"" + notice.productName() + "\"}";
             if (failing.contains(notice.rtrvldsuseSeq())) {
-                return SummaryResult.failed("AI 호출 실패: SocketTimeoutException", request, null, "ai-sum_v1", 30000);
+                return SummaryResult.failed("AI 호출 실패: SocketTimeoutException", request, null, "v1", 30000);
             }
             NoticeSummary summary = new NoticeSummary("요약", HazardType.MICROBIAL, notice.productName(),
                     notice.businessName(), null, null, Severity.HIGH);
             String raw = "{\"summary\":\"요약\",\"hazardType\":\"미생물\",\"severityHint\":\"높음\"}";
-            return SummaryResult.success(summary, request, raw, "ai-sum_v1", 10);
+            return SummaryResult.success(summary, request, raw, "v1", 10);
         }
     }
 }

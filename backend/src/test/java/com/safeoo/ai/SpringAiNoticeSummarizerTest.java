@@ -57,7 +57,7 @@ class SpringAiNoticeSummarizerTest {
         assertThat(r.status()).isEqualTo(SummaryResult.Status.SUCCESS);
         assertThat(r.summary().productName()).isEqualTo("양념돼지갈비");
         assertThat(r.rawResponse()).isEqualTo(AiSummaryMapperTest.VALID);
-        assertThat(r.promptVersion()).isEqualTo("ai-sum_v1");
+        assertThat(r.promptVersion()).isEqualTo("v1");
     }
 
     @Test

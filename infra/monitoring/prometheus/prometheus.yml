@@ -1,0 +1,16 @@
+# 수집 주기 5초: 부하 테스트 구간(분 단위)의 변화를 보려고 기본값(1분)보다 짧게 둔다.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: safeoo-app
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+        labels:
+          env: local
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

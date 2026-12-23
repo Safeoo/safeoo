@@ -6,7 +6,10 @@ import DashboardView from './views/DashboardView.vue'
 import InventoryExpiryView from './views/InventoryExpiryView.vue'
 import InventoryView from './views/InventoryView.vue'
 import InventoryActivityView from './views/InventoryActivityView.vue'
+import NoticeListView from './views/NoticeListView.vue'
+import NoticeDetailView from './views/NoticeDetailView.vue'
 import OpsView from './views/OpsView.vue'
+import ReportsView from './views/ReportsView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 import ForbiddenView from './views/ForbiddenView.vue'
 import NotFoundView from './views/NotFoundView.vue'
@@ -19,6 +22,8 @@ const screens = {
   '/inventory/expiring': InventoryExpiryView,
   '/inventory': InventoryView,
   '/inventory/movements': InventoryActivityView,
+  '/notices': NoticeListView,
+  '/reports': ReportsView,
   '/ops': OpsView,
   '/recalls': RecallView,
   '/trace': TraceView,
@@ -30,11 +35,21 @@ const menuRoutes = MENU.map((m) => ({
   meta: { roles: m.roles, screen: m.screen, menu: m },
 }))
 
+/** 메뉴에 없는 상세 화면. 권한은 상위 메뉴와 같다 */
+const detailOf = (menuPath, path, component) => {
+  const m = MENU.find((item) => item.path === menuPath)
+  return { path, component, meta: { roles: m.roles, screen: m.screen, menu: m } }
+}
+const detailRoutes = [
+  detailOf('/notices', '/notices/:id(\\d+)', NoticeDetailView),
+]
+
 export const routes = [
   { path: '/', redirect: '/dashboard' },
   { path: '/login', component: LoginView, meta: { public: true, guestOnly: true, bare: true } },
   ...menuRoutes,
   { path: '/recalls/:id', component: RecallView, meta: { roles: MENU.find(m => m.path === '/recalls').roles } },
+  ...detailRoutes,
   { path: '/forbidden', component: ForbiddenView },
   { path: '/:pathMatch(.*)*', component: NotFoundView, meta: { public: true } },
 ]

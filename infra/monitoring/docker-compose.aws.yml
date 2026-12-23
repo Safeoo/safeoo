@@ -1,0 +1,11 @@
+# 로컬 Grafana에서 CloudWatch 지표를 볼 때만 덧붙인다(AWS 리소스가 떠 있을 때).
+# 내 PC의 AWS 자격 증명 파일을 읽기 전용으로 연결한다. 키 값은 저장소에 들어가지 않는다.
+# 실행: docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d
+# (Windows Git Bash·PowerShell은 USERPROFILE, macOS·Linux는 HOME 기준. 필요하면 AWS_DIR로 직접 지정)
+services:
+  grafana:
+    environment:
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      AWS_CONFIG_FILE: /aws/config
+    volumes:
+      - ${AWS_DIR:-${USERPROFILE:-${HOME}}/.aws}:/aws:ro

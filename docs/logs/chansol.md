@@ -210,3 +210,178 @@
 
 ### 다음
 - 12-18: F06-02 AI 후보 매칭
+
+## 2026-12-18 · F06-02 AI 후보 매칭 (Tool Calling)
+
+### 구현
+- Tool: `ItemSearchTool`(`searchProducts`, `searchMaterials`), `PurchaseHistoryTool`(`getPurchaseHistory`). 읽기 전용, `ItemSearchService` → `ItemDao`
+- `ItemDao`: 이름 부분 일치 + pg_trgm 유사도 검색, 원재료 입고 이력, 코드 → ID
+- `NoticeMatcher` → `SpringAiNoticeMatcher`(프롬프트·스키마 `ai-match_v1`) / `DisabledNoticeMatcher`, `MatchResult`, `AiMatchMapper`
+- aiMatchStep(Chunk 1)을 aiSummaryStep 뒤에 연결. AI 후보는 `method=AI`, `PENDING`, confidence·근거와 함께 저장
+- `ai_call_log`에 `tool_calls` 기록. `prompt_id`·`prompt_version` 분리
+- 명세 §10.3·§10.4 (v0.11), RECOVERY_SCENARIOS RC-24 자동화 표시
+- #15 merge, #21 base를 dev로 변경
+
+### 결정과 이유
+- **Tool을 호출마다 새로 만든다**: 그 호출에서 Tool이 돌려준 품목 코드만 후보로 인정하려면 호출 단위로 모아야 한다. Bean으로 두면 동시 호출에서 섞인다.
+- **검증 실패만 1번 재요청**: 환각 itemCode 등은 오류 내용을 붙여 다시 묻는다. 타임아웃·HTTP 오류는 다시 물어도 같을 가능성이 커서 다음 실행에 맡긴다.
+- **매칭 실패 횟수는 `ai_call_log`로 센다**: `ai_retry`는 요약용이고 매칭용 칼럼이 없다. 마이그레이션을 추가하는 대신 공고가 마지막으로 바뀐 뒤의 `FAILED` 로그 수를 쓴다. 공고가 바뀌면 자연히 0부터 다시 센다.
+- **strict 스키마에서 범위·개수 제약을 뺐다**: strict 모드가 받지 않는 키워드가 있을 수 있어서, `confidence` 0~1과 최대 5개는 서버에서만 본다.
+- **Chunk 1**: Tool 호출이 여러 번 오가 공고 1건에 6~12초. 커밋 단위를 작게 해 DB 연결을 오래 잡지 않게 했다(어제 #21 리뷰에서 윤수가 짚은 부분).
+
+### 찾은 문제
+- `ai_call_log.prompt_version`이 `VARCHAR(10)`인데 `ai-match_v1`은 11자라 INSERT가 실패했다. 통합 테스트에서 잡았다. 프롬프트 이름은 `prompt_id`로, 버전은 `v1`만 넣게 바꿨다(요약도 같이).
+
+### 검증
+- 전체 `./gradlew test` 105개 통과(실제 PostgreSQL)
+- `SpringAiNoticeMatcherTest`: 실제 Spring AI OpenAI 클라이언트 → 가짜 OpenAI 서버(`HttpServer`) → Tool 실행(DB) 전체 경로. tool_calls → Tool 결과가 다음 요청에 실림, 환각 시 재요청 후 실패, 재요청 성공, HTTP 500
+- `RecallNoticeJobTest`에 3개 추가: 규칙 미매칭 공고만 AI 매칭, RC-24(실패 → 3번째 `MANUAL_REQUIRED` → 더 안 부름), 공고 변경 시 실패 횟수 초기화
+- 실제 GMS 1회(공고 2건, 임시 테스트, 커밋 안 함): 갈비 공고는 Tool 2번으로 후보 1개(12.0s), 요거트 공고는 검색 3번 후 후보 없음과 이유(6.2s). Tool Calling + strict json_schema 같이 동작
+
+### 미해결
+- 원재료 경로(공고 제조업체 = 자사 공급사)는 테스트용 공급사 데이터로 실호출 확인을 아직 못 했다. 시뮬레이터 마스터가 들어오면 다시 본다
+- 수동 검색(F06-05)은 `ItemSearchService`를 그대로 쓸 예정
+
+### 다음
+- 12-21: 공고 목록·상세, 후보 검토·수동 검색 화면
+
+## 2026-12-21 · F06-02 리뷰 반영 (#25)
+
+### 구현
+- 검색 Tool을 부르지 않고 후보 없음으로 답하면 검증 실패로 보고 1번 재요청한다. 재요청에서도 같으면 `AI_FAILED`(윤수 리뷰)
+- 공고 내용이 바뀌면 이전 내용으로 만든 미검토 규칙·AI 후보(`PENDING`)를 같은 트랜잭션에서 지운다. 검토된 후보와 수동 후보는 남긴다(예원 리뷰)
+- `.env.example`의 `SAFEOO_AI_ENABLED=`·`LLM_BASE_URL=`·`LLM_MODEL=` 빈 값을 고쳤다
+- 최신 dev를 merge commit으로 반영했다(이미 올린 PR 브랜치라 rebase·force push 대신)
+
+### 결정과 이유
+- **후보 없음은 검색한 뒤에만 받는다**: `NO_MATCH`는 다시 매칭하지 않는 종료 상태라, 찾아보지도 않은 "없음"이 확정되면 놓친 후보를 되찾을 길이 없다. `getPurchaseHistory`만 부른 경우도 검색으로 치지 않는다(품목 코드를 알아야 부를 수 있어서).
+- **지우는 것은 기계가 만든 미검토 후보만**: 사람이 내린 판단(채택·기각)과 사람이 고른 후보(수동)는 공고가 바뀌어도 이력으로 남아야 한다. 칼럼을 추가하지 않고 기존 칼럼(`reviewed_at` < `last_changed_at`)으로 "공고 변경 전 검토"를 구분할 수 있어 마이그레이션을 늘리지 않았다. 화면 표시는 F05-02 후보 API에서 한다.
+- 회수 건이 참조하는 후보는 지우지 않는다(조건에 `NOT EXISTS`). `PENDING`은 회수 건에 들어갈 수 없지만 FK 오류로 수집 Step 전체가 실패하지 않게 막아 두었다.
+- **빈 환경 변수**: `.env`의 `KEY=`는 yml의 `${KEY:기본값}`을 빈 문자열로 덮어쓴다. `safeoo.ai.enabled`가 빈 값이면 `@ConditionalOnProperty`가 `true`·`false` 어느 쪽에도 맞지 않아 `NoticeSummarizer` Bean이 없고, 컨텍스트가 뜨지 않아 DB 테스트 55개가 실패했다.
+
+### 검증
+- 전체 `./gradlew test` 340개 통과(실제 PostgreSQL, Docker)
+- 추가: `AiMatchMapperTest` 2개, `SpringAiNoticeMatcherTest` 2개(가짜 OpenAI 서버로 재요청 경로), `RecallNoticeJobTest` 1개(규칙·AI·수동·채택 후보가 섞인 공고 3건의 내용 변경)
+- 삭제 SQL 조건을 일부러 망가뜨리면 새 `RecallNoticeJobTest`가 실패하는 것을 확인했다
+
+### 미해결
+- 공고 변경 전에 채택된 후보는 상태 전이가 없어 다시 검토할 수 없다. 화면에 "공고 변경 전 검토" 표시만 한다
+
+### 다음
+- F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 API와 화면
+
+## 2026-12-21 · F05-02 공고 목록·상세, F06-04/05 후보 검토·수동 검색 (SCR-07)
+
+### 구현
+- API: `GET /api/notices`(매칭 상태·등록일·최초 수집 시각·후보 상태 조건, 페이지), `GET /api/notices/{id}`, `GET /api/notices/{id}/candidates`, `POST /api/candidates/{id}/review`, `POST /api/notices/{id}/candidates`, `GET /api/items/search`
+- `NoticeQueryDao`(조회 SQL → DTO), `NoticeQueryService`, `CandidateReviewService`, `NoticeController`
+- `CandidateStatus`(허용 전이 표 + `transitTo`), 공통 `InvalidStateTransitionException`(회수 건·차단 요청도 같이 쓸 수 있게 `domain` 바로 아래)
+- 화면: `NoticeListView`(SCR-07 목록), `NoticeDetailView`(원문·AI 요약·후보 검토·수동 검색·회수 건 등록 버튼), 상세 경로 `/notices/:id`
+
+### 결정과 이유
+- **목록 조건·기준 시각은 대시보드 공고 카드와 같은 SQL**: 카드 건수 = 목록 total(§10.1)을 테스트로 묶었다(카드의 초기 필터로 목록을 열어 total·dataAsOf 비교). 후보 상태로 거르면 검토 시각까지 반영한 기준 시각을 쓴다.
+- **`firstSeenFrom`·`firstSeenTo`는 문자열로 받아 직접 해석**: 오프셋의 `+`가 URL에서 공백으로 바뀌어 오는 경우가 있어서다. 다른 오프셋으로 와도 KST로 바꿔 비교한다.
+- **검토는 후보 행을 `FOR UPDATE`로 잠그고 상태 전이 표를 거친다**: 두 사람이 같은 후보를 동시에 검토하면 뒤 요청은 이미 검토된 상태를 보고 409가 된다. 잠금을 빼면 테스트가 실패하는 것을 확인했다.
+- **수동 후보도 `PENDING`**: 사람이 넣었어도 채택은 따로 한다. AI가 만든 후보와 같은 상태 흐름이라 회수 등록 조건(채택 후보, F05-04)이 하나로 유지된다. 같은 품목을 다시 넣으면 409.
+- **"AI는 채택할 수 없다"(F06-04)**: AI Tool이 읽기 전용 3개뿐인지 리플렉션으로 검사하고, 검토 API는 관리자·재고관리 담당자에게 403인지 확인했다.
+- **공고 변경 전 검토**는 `reviewed_at < last_changed_at`으로 계산해 화면에 표시한다(#25 리뷰 후속, 칼럼 추가 없음).
+- 화면의 "카드 N건 → 현재 M건" 안내(§9.1)는 목록이 `cardCount`·`cardAsOf` 쿼리를 받으면 동작한다. 대시보드 카드 링크에 두 값을 붙이는 것은 윤수 화면이라 제안만 한다.
+- 회수 건 등록 버튼은 `POST /api/recalls {noticeId, candidateIds}`(예원 F05-04)를 부르고, 성공하면 `/recalls/{caseId}`로 간다. 409면 후보를 다시 읽는다.
+
+### 검증
+- 백엔드 `./gradlew test` 371개 통과(실제 PostgreSQL). 추가: `NoticeApiTest` 19개, `CandidateStatusTest` 10개, `AiToolsReadOnlyTest` 2개
+- 프론트 `npm test` 62개 통과(추가 15개), `vite build` 통과
+- 기대값은 명세에서 손으로 계산했다(정렬 §10.1, 카드 기준 §9.1, 오류 형식 §10.1, 후보 상태 §7.4)
+
+### 미해결
+- `match_candidate`에 생성 시각이 없어 수동 추가 시각은 검토 대기 기준 시각에 반영되지 않는다(윤수 대시보드와 같은 한계)
+- 후보의 "LOT 추적" 링크는 `/trace?itemCode=…&from=…`로 연다. SCR-06(예원)의 쿼리 이름과 맞춰야 한다
+- 회수 건 등록은 예원 F05-04 API가 생긴 뒤 화면에서 끝까지 확인한다
+
+### 다음
+- 12-22: F09 위험 브리핑 PDF(pdfReportStep)와 보고서 목록·다운로드(SCR-09)
+
+## 2026-12-22 · F09 위험 브리핑 PDF·보고서 목록·다운로드 (SCR-09)
+
+### 구현
+- `recallNoticeJob` 마지막에 `pdfReportStep`(`PdfReportTasklet`) 추가. 흐름은 `ReportService` → `RiskBriefDao`(조회 SQL) → `pdf.RiskBriefHtml`(문자열 템플릿) → `pdf.PdfRenderer`(Jsoup W3C DOM → Openhtmltopdf)
+- 브리핑 내용: 수집 요약(신규·변경·요약 실패·검토 대기), 신규·변경 공고(AI 요약, 실패면 "요약 실패-원문 참조"와 회수 사유 원문), 후보 대기/채택/기각, 채택 후보의 영향(재고 LOT·사업장·수량, 납품 건수·납품처·수량, 원재료면 사용된 완제품 LOT), 사업장 데이터 최신성
+- `GET /api/reports`, `GET /api/reports/{id}/file`, 화면 `ReportsView`(SCR-09)
+- `RecallNoticeScheduler`(매일 19:30, `safeoo.recall.cron`)와 `RecallNoticeService`의 advisory lock(동시 실행 방지)
+- 의존성 `io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.2.4`, `org.jsoup:jsoup:1.21.2`, 글꼴 NanumGothic Regular·Bold(OFL, 라이선스 파일 동봉)
+
+### 결정과 이유
+- **브리핑 대상 = 보고 일자 00:00(KST)부터 생성 시각까지 수집·변경된 공고**: 끝을 그날 24:00으로 두면 실패한 날짜를 다음 날 재시작할 때 그때 수집한 공고가 빠진다. 완료된 날짜를 다시 만들어도(`rerunAt`) 같은 범위라 내용이 비지 않는다.
+- **파일은 임시 파일에 쓴 뒤 바꿔 넣는다**: 쓰는 도중 멈춰도 반쯤 쓴 PDF가 보고서 자리에 남지 않는다. 같은 날짜는 파일·`report` 행을 덮어쓴다(UNIQUE(type, date)).
+- **실패는 별도 트랜잭션(REQUIRES_NEW)으로 `FAILED`를 남기고 Step을 실패시킨다**: Step 트랜잭션은 롤백되므로 따로 남겨야 화면이 "생성 실패"를 보여 준다. 같은 날짜로 재시작하면 앞 Step은 완료 상태라 `pdfReportStep`만 다시 돈다(LLM 재호출 0).
+- **잠금은 advisory lock**: 거래 적재(⑫)와 같은 이유다. 실행 이력의 "실행 중"으로 막으면 강제 종료 뒤 영영 막힌다. 번호는 거래 적재와 다르게 5_200_051.
+- **영향 범위는 품목 전체 LOT 기준**: 공고 제조일·소비기한으로 LOT을 좁히는 것은 회수 건(F05-05, 예원)에서 한다고 PDF에도 적었다. 가상 데이터 표기(§7.4)를 넣었다.
+- 라이브러리 버전은 배포 2주 이상 지난 것으로 골랐다. openhtmltopdf는 최근 며칠 간격으로 새 버전이 나와서 1.2.4(12-04)로 고정했다.
+- 다운로드는 같은 출처 링크(`download` 속성)로 받는다. Blob을 다시 저장하는 코드가 필요 없다.
+
+### 찾은 문제
+- 쪽 바닥글(`@page` `@bottom-center`)은 body 글꼴을 물려받지 않아 Times-Roman으로 그려지고 한글이 `#`로 깨졌다. PDF에서 글자와 글꼴 이름을 다시 뽑는 테스트에서 잡았고, 여백 상자에 글꼴을 따로 지정했다.
+
+### 검증
+- 백엔드 `./gradlew test` 389개 통과. 추가: `PdfRendererTest` 5(한글 추출·글꼴 NanumGothic만·이스케이프·요약 실패 표기·빈 날), `RecallNoticeJobTest` 4(생성, 재실행 덮어쓰기, 실패 → `pdfReportStep`만 재시작, 잠금), `ReportApiTest` 6, `RecallNoticeSchedulerTest` 3
+- 프론트 `npm test` 65개 통과, `vite build` 통과
+- 실제 앱으로 확인(`bootRun`, I0490 fixture, AI 꺼짐, `RECALL_CRON` 1분): 스케줄이 돌아 공고 5건 수집 → PDF 65KB 생성 → `COMPLETED`. `quality` 계정으로 로그인해 공고 목록, 수동 후보 추가(201) → 채택(200) → 다시 검토(409), 품목 검색, 보고서 목록, PDF 다운로드(`application/pdf`, 파일 이름) 확인. 확인용으로 넣은 후보는 지웠다
+
+### 미해결
+- `match_candidate`에 생성 시각이 없어 브리핑의 채택 후보는 "그날 공고의 채택 후보 + 그날 이후 채택한 후보"로 고른다
+- 수동 실행 API(F07-03, 윤수)가 `RecallNoticeService.run`을 부르면 `AlreadyRunningException`을 409 `JOB_ALREADY_RUNNING`으로 바꿔야 한다
+
+### 다음
+- 12-23: ⑪ 3-3 거래 적재 장애 복구 RC-01~09
+
+## 2026-12-21 · ⑪ 3-3 거래 적재 장애 복구 (RC-01~09)
+
+### 구현
+- 끊긴 실행 정리: 적재 잠금 안에서 실행 중으로 남은 Batch 실행을 `JobOperator.recover`로 FAILED, 처리 중 파일을 FAILED로 바꾼다(`IngestService.recoverInterrupted`)
+- 실패 파일 자동 재시작: `FAILED` 파일을 `RECEIVED`와 함께 생성 시각 순으로 같은 fileId로 실행한다. 같은 파일은 자동으로 3번까지
+- 롤백을 확인하지 못한 실행(UNKNOWN)은 재시작 전에 FAILED로 정리(`releaseUnknown`)
+- 스캔 수정: 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED, 같은 해시)을 DUPLICATE_FILE로 옮기지 않는다
+- 오류 행 재처리 `IngestReprocessService`(F02-06). API(`POST /api/ops/errors/reprocess`, F07-03)는 윤수 운영 화면에서 붙인다
+- `IngestRecoveryTest` 11개, `docs/RECOVERY_SCENARIOS.md` 자동화 표시와 복구 방식
+
+### 결정과 이유
+- **⑩(#33) 브랜치 위에 쌓았다**: ⑪은 ⑨⑩ 뒤 작업이고(TEAM_PLAN §2), RC-08(순번 누락)과 `TxnWriter`·`IngestService` 변경이 ⑩에 있다. dev에서 갈라지면 같은 줄을 서로 고쳐 충돌한다.
+- **"실행 중" 판단은 잠금으로**: 적재는 advisory lock 안에서만 돌므로 잠금을 잡은 뒤에도 실행 중인 실행은 죽은 프로세스의 것이다. 시간 기준(오래된 실행)으로 판단하면 긴 적재를 잘못 끊을 수 있다.
+- **UNKNOWN을 FAILED로 바꿔도 되는 이유**: chunk의 거래·잔량과 Step의 읽은 위치(ExecutionContext)는 같은 DataSource의 한 트랜잭션으로 함께 커밋·롤백된다. 원장 INSERT는 (사업장, 거래 ID) 멱등이라 다시 읽어도 두 번 반영되지 않는다. Spring Batch 기본값(재시작 거부)은 이런 보장이 없는 Job을 위한 것이다.
+- **자동 재시작 3회 제한**: 원인이 남아 있는 파일(예: 깨진 데이터)을 1분마다 다시 돌리지 않게. 그 뒤는 운영자가 원인을 고치고 재시작한다.
+- **재처리는 `TxnWriter`를 그대로 쓴다**: 거래 멱등·충돌·음수 잔량·이동 규칙을 두 곳에서 유지하지 않기 위해서다. Writer가 다시 격리한 행은 새 오류 행을 쓰지 않도록 오류 DAO를 감싸 모은 뒤 원래 오류 행의 사유만 바꾼다.
+- **장애 주입은 DB 트리거**: 예외(`RAISE EXCEPTION`)와 연결 끊기(`pg_terminate_backend`)를 원하는 행·chunk에 정확히 넣을 수 있고 운영 코드에 테스트 분기가 없다(시나리오 §1.2). 강제 종료는 실패한 실행·Step·파일을 실행 중으로 되돌려 흉내 냈다.
+- RC-09 재전송은 새 파일명으로 한다. 같은 이름·다른 해시는 계약상 `FILE_CONFLICT`(§8.2)라 시나리오 문구를 계약에 맞췄다.
+
+### 찾은 문제
+- 실패한 파일이 다음 스캔에서 DUPLICATE_FILE로 rejected/로 옮겨져 재시작할 수 없었다(RC-01·02 테스트로 재현, 위 스캔 수정)
+- chunk 도중 DB 연결이 끊기면 Batch가 UNKNOWN으로 남기고 재시작을 거부했다(RC-05 테스트로 재현, `releaseUnknown`)
+
+### 검증
+- `./gradlew test` 332개 통과(이 브랜치 = ⑩ + ⑪). `IngestRecoveryTest` 11개: RC-01(재시작 loadStep이 남은 5행만 읽음), RC-02, RC-03(재시작 Step = finalizeStep만), RC-04, RC-05, RC-06 2개, RC-07, RC-09, 자동 재시작 한도, 실패 파일과 다음 파일 순서
+- 복구 장치를 하나씩 빼면 해당 시나리오가 실패하는 것을 확인했다: 끊긴 실행 정리 → RC-01, UNKNOWN 정리 → RC-05, 스캔 수정 → RC-01·02·05·순서 테스트
+
+### 미해결
+- 재처리 API·버튼(F07-03)과 "자동 재시작 한도에 걸린 파일"의 수동 재시작은 운영 화면(윤수)과 맞춘다
+- 재처리 뒤 `ingest_file`의 행 수(ok/error)는 처음 적재 값 그대로다. 오류 행 상태로 결과를 본다
+- 실제 프로세스 강제 종료(`taskkill`)·DB 컨테이너 중지는 12-23 전원 검증 세션에서 시연으로 확인한다
+
+### 다음
+- 전원 안정성 검증 세션, AI 평가(§12.4)
+
+## 2026-12-22 · ⑪ 최신 dev 반영 (#37)
+
+### 구현
+- #33(⑩)과 #39(거부 파일 사유 로그)가 merge된 dev를 merge commit으로 반영했다. 이미 올린 브랜치라 rebase·force push는 하지 않았다
+- `FileScanTasklet` 충돌: #39의 거부 사유·조치 로그와 ⑪의 "적재를 기다리는 파일은 옮기지 않음"을 둘 다 남겼다
+- RC-06 테스트 추가: 미등록 원재료의 입고·이동 출고(F01)·이동 입고(D01)를 마스터 보정 뒤 재처리하면 `transfer`가 `RECEIVED`가 된다
+- 로그·`RECOVERY_SCENARIOS.md`의 ⑪ 날짜를 실제 작업일(12-21)로 고쳤다
+
+### 결정과 이유
+- **재처리에서 이동 재조정을 따로 부르지 않는다**: #33 merge 직전에 이동 재조정이 "이번 적재 파일의 이동 번호 + 48시간 지난 미입고"로 좁혀져, 재처리한 이동 거래가 빠질 수 있다고 봤다. 확인해 보니 #33부터 `TxnWriter`가 이동 거래를 쓸 때 `recordTransferLeg`로 `transfer`를 같이 갱신한다. 재처리도 같은 Writer를 써서 바로 반영되므로 코드는 바꾸지 않고 테스트로 고정했다. 기존 상태가 `OVERDUE`여도 입고가 들어오면 같은 UPSERT가 `RECEIVED`/`MISMATCH`로 바꾼다
+
+### 검증
+- 백엔드 `./gradlew test` 373개 통과(dev + ⑪. #35·#36 내용은 아직 dev에 없음), 프론트 51개 통과
+
+### 미해결
+- #39의 `RejectionAction.duplicate()` 중 "적재가 끝나지 않은 파일" 안내는 ⑪의 스캔 수정 뒤에는 같은 내용의 파일에서는 나오지 않는다. 정리 여부는 윤수와 정한다
