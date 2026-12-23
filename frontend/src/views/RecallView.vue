@@ -65,7 +65,7 @@ watch(() => route.fullPath, load, { immediate: true })
 
   <section v-if="caseId && detail && !loading">
     <RouterLink to="/recalls">← 회수 건 목록</RouterLink>
-    <p>회수 건 {{ detail.caseId }} · 공고 <RouterLink :to="`/notices/${detail.noticeId}`">{{ detail.noticeId }}</RouterLink> · {{ detail.status }}</p>
+    <p>회수 건 {{ detail.caseId }}, 공고 <RouterLink :to="`/notices/${detail.noticeId}`">{{ detail.noticeId }}</RouterLink>, {{ detail.status }}</p>
     <h2>대상 LOT</h2>
     <p v-if="!detail.lots.length">추적 결과 없음. 회수 건은 등록된 상태입니다.</p>
     <div v-else class="table"><table><thead><tr><th>선택</th><th>LOT</th><th>품목</th></tr></thead>
@@ -76,7 +76,7 @@ watch(() => route.fullPath, load, { immediate: true })
     <p v-if="!detail.stock.length">선택한 LOT의 사업장 재고가 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>LOT ID</th><th>사업장</th><th>재고 수량</th></tr></thead><tbody><tr v-for="row in detail.stock" :key="`${row.lotId}/${row.siteCode}`"><td>{{ row.lotId }}</td><td>{{ row.siteCode }}</td><td>{{ row.qty }}</td></tr></tbody></table></div>
 
-    <h2>납품처·회수 대상</h2>
+    <h2>납품처 및 회수 대상</h2>
     <button v-if="canEdit && ['REGISTERED','IN_PROGRESS'].includes(detail.status)" :disabled="saving" @click="change('refresh')">최신 거래로 대상 갱신</button>
     <p>납품처의 현재 재고는 미확인입니다. 확인 회수량만 담당자가 입력합니다.</p>
     <p v-if="!detail.targets.length">회수 대상이 없습니다.</p>
@@ -92,10 +92,10 @@ watch(() => route.fullPath, load, { immediate: true })
       <label v-for="site in [...new Set(detail.stock.map(row => row.siteCode))]" :key="site">
         <input v-model="selectedSites" type="checkbox" :value="site" :disabled="!canEdit || saving" />{{ site }}
       </label>
-      <button v-if="canEdit" :disabled="saving || !selectedSites.length" @click="change('block')">차단 요청·실패 재전송</button>
+      <button v-if="canEdit" :disabled="saving || !selectedSites.length" @click="change('block')">차단 요청 및 실패 재전송</button>
     </section>
     <p v-for="request in detail.blockRequests || []" :key="request.requestId">
-      {{ request.siteCode }} · LOT {{ request.lotId }} · {{ request.status }} <span v-if="request.message">({{ request.message }})</span>
+      {{ request.siteCode }}, LOT {{ request.lotId }}, {{ request.status }} <span v-if="request.message">({{ request.message }})</span>
     </p>
   </section>
 </template>
