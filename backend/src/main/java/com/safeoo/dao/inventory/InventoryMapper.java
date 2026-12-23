@@ -11,13 +11,17 @@ import org.apache.ibatis.annotations.Select;
 
 @Mapper
 public interface InventoryMapper {
+    // 사업장은 site_id를 먼저 구해 잔량 PK(site_id, lot_id)로 거른다. s.site_code로 거르면 플래너가 정렬 순서대로
+    // 전체 LOT을 훑고 사업장을 맨 끝에 걸러, 잔량이 적은 사업장에서 수백 ms가 걸린다(docs/evidence/perf/02-aws-baseline.md §8).
     String FROM_BALANCES = """
             FROM inventory_balance b
             JOIN site s ON s.site_id = b.site_id
             JOIN lot l ON l.lot_id = b.lot_id
             JOIN item i ON i.item_id = l.item_id
             <where>
-              <if test="filter.siteCode != null">AND s.site_code = #{filter.siteCode}</if>
+              <if test="filter.siteCode != null">
+                AND b.site_id = (SELECT site_id FROM site WHERE site_code = #{filter.siteCode})
+              </if>
               <if test="filter.itemCode != null">AND i.item_code = #{filter.itemCode}</if>
               <if test="filter.lotNo != null">AND l.lot_no = #{filter.lotNo}</if>
             """;
