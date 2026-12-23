@@ -65,7 +65,7 @@ watch(() => route.fullPath, load, { immediate: true })
 
   <section v-if="caseId && detail && !loading">
     <RouterLink to="/recalls">← 회수 건 목록</RouterLink>
-    <p>회수 건 {{ detail.caseId }} · 공고 <RouterLink :to="`/notices/${detail.noticeId}`">{{ detail.noticeId }}</RouterLink> · {{ detail.status }}</p>
+    <p>회수 건 {{ detail.caseId }}, 공고 <RouterLink :to="`/notices/${detail.noticeId}`">{{ detail.noticeId }}</RouterLink>, {{ detail.status }}</p>
     <h2>대상 LOT</h2>
     <p v-if="!detail.lots.length">추적 결과 없음. 회수 건은 등록된 상태입니다.</p>
     <div v-else class="table"><table><thead><tr><th>선택</th><th>LOT</th><th>품목</th></tr></thead>
@@ -76,13 +76,13 @@ watch(() => route.fullPath, load, { immediate: true })
     <p v-if="!detail.stock.length">선택한 LOT의 사업장 재고가 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>LOT ID</th><th>사업장</th><th>재고 수량</th></tr></thead><tbody><tr v-for="row in detail.stock" :key="`${row.lotId}/${row.siteCode}`"><td>{{ row.lotId }}</td><td>{{ row.siteCode }}</td><td>{{ row.qty }}</td></tr></tbody></table></div>
 
-    <h2>납품처·회수 대상</h2>
+    <h2>납품처 및 회수 대상</h2>
     <button v-if="canEdit && ['REGISTERED','IN_PROGRESS'].includes(detail.status)" :disabled="saving" @click="change('refresh')">최신 거래로 대상 갱신</button>
     <p>납품처의 현재 재고는 미확인입니다. 확인 회수량만 담당자가 입력합니다.</p>
     <p v-if="!detail.targets.length">회수 대상이 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>유형</th><th>대상</th><th>LOT ID</th><th>순납품량</th><th>확인 회수량</th></tr></thead>
       <tbody><tr v-for="target in detail.targets" :key="target.targetId"><td>{{ target.targetType }}</td><td>{{ target.targetCode }}</td><td>{{ target.lotId }}</td><td>{{ target.shippedQty ?? '—' }}</td>
-        <td v-if="target.targetType === 'CUSTOMER'"><input v-model="returned[target.targetId]" type="number" min="0" :max="target.shippedQty" step="0.001" :disabled="!canEdit || saving || !target.selected || detail.status !== 'IN_PROGRESS'" />
+        <td v-if="target.targetType === 'CUSTOMER'"><input v-model="returned[target.targetId]" class="returned-qty" aria-label="확인 회수량" type="number" min="0" :max="target.shippedQty" step="0.001" :disabled="!canEdit || saving || !target.selected || detail.status !== 'IN_PROGRESS'" />
           <button v-if="canEdit && target.selected && detail.status === 'IN_PROGRESS'" :disabled="saving || returned[target.targetId] === ''" @click="change(`target:${target.targetId}`)">저장</button></td><td v-else>—</td></tr></tbody></table></div>
 
     <h2>진행 상태</h2>
@@ -92,12 +92,12 @@ watch(() => route.fullPath, load, { immediate: true })
       <label v-for="site in [...new Set(detail.stock.map(row => row.siteCode))]" :key="site">
         <input v-model="selectedSites" type="checkbox" :value="site" :disabled="!canEdit || saving" />{{ site }}
       </label>
-      <button v-if="canEdit" :disabled="saving || !selectedSites.length" @click="change('block')">차단 요청·실패 재전송</button>
+      <button v-if="canEdit" :disabled="saving || !selectedSites.length" @click="change('block')">차단 요청 및 실패 재전송</button>
     </section>
     <p v-for="request in detail.blockRequests || []" :key="request.requestId">
-      {{ request.siteCode }} · LOT {{ request.lotId }} · {{ request.status }} <span v-if="request.message">({{ request.message }})</span>
+      {{ request.siteCode }}, LOT {{ request.lotId }}, {{ request.status }} <span v-if="request.message">({{ request.message }})</span>
     </p>
   </section>
 </template>
 
-<style scoped>.table{overflow:auto;background:#fff;border:1px solid var(--line);margin:.75rem 0}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:.6rem .8rem;text-align:left}th{background:#f0f3f7}tbody tr+tr{border-top:1px solid var(--line)}button{margin:.25rem}.error{color:#b42318}</style>
+<style scoped>.table{overflow:auto;background:#fff;border:1px solid var(--line);margin:.75rem 0}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:.6rem .8rem;text-align:left}th{background:#f0f3f7}tbody tr+tr{border-top:1px solid var(--line)}button{margin:.25rem}.returned-qty{width:8rem;vertical-align:middle}.error{color:#b42318}</style>

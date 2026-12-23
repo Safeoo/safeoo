@@ -32,6 +32,11 @@ function search(overrides = {}) {
   return router.push({ path: '/notices', query })
 }
 
+function clearFilters() {
+  if (!Object.keys(route.query).length) reload.value++
+  else router.push('/notices')
+}
+
 function clearFirstSeen() {
   const query = { ...route.query, firstSeenFrom: undefined, firstSeenTo: undefined, page: undefined, cardCount: undefined, cardAsOf: undefined }
   return router.push({ path: '/notices', query })
@@ -87,6 +92,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
       </select>
     </label>
     <button type="submit">조회</button>
+    <button type="button" @click="clearFilters">초기화</button>
     <button type="button" :disabled="loading" @click="reload++">새로고침</button>
   </form>
 
@@ -116,7 +122,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
       <div v-else class="notice-table">
         <table aria-label="회수 공고">
           <thead>
-            <tr><th>최초 수집</th><th>등록일</th><th>제품명</th><th>업체</th><th>회수 등급</th><th>AI 요약</th><th>매칭 상태</th><th>후보(대기/전체)</th></tr>
+            <tr><th>최초 수집</th><th>등록일</th><th>제품명</th><th>업체</th><th>회수 등급</th><th>AI 요약</th><th>매칭 상태</th><th class="num">후보(대기/전체)</th></tr>
           </thead>
           <tbody>
             <tr v-for="n in result.content" :key="n.noticeId" :data-notice="n.noticeId">
@@ -126,12 +132,12 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
               <td>{{ n.businessName || '—' }}</td>
               <td>{{ n.gradeName || '—' }}</td>
               <td>
-                <template v-if="n.hazardType">{{ n.hazardType }} · {{ n.severityHint }}</template>
+                <template v-if="n.hazardType">{{ n.hazardType }} ({{ n.severityHint }})</template>
                 <span v-else-if="WARN.has(n.aiStatus)" class="badge warn">{{ AI_STATUS[n.aiStatus] }}</span>
                 <span v-else class="muted">대기</span>
               </td>
               <td><span class="badge" :class="{ warn: WARN.has(n.matchStatus) }">{{ MATCH_STATUS[n.matchStatus] ?? n.matchStatus ?? '—' }}</span></td>
-              <td>
+              <td class="num">
                 <strong v-if="n.pendingCount">{{ n.pendingCount }}</strong><span v-else>0</span>
                 / {{ n.candidateCount }}
               </td>

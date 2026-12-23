@@ -65,7 +65,7 @@ describe('회수 공고 목록', () => {
 
     const rows = host.querySelectorAll('tbody tr')
     expect(rows[0].textContent).toContain('규칙 일치')
-    expect(rows[0].textContent).toContain('미생물 · 높음')
+    expect(rows[0].textContent).toContain('미생물 (높음)')
     expect(rows[0].textContent.replace(/\s+/g, ' ')).toContain('2 / 3')
     expect(rows[0].querySelector('a').getAttribute('href')).toBe('/notices/1')
     expect(rows[1].textContent).toContain('수동 확인 필요')

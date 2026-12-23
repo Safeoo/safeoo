@@ -26,6 +26,11 @@ function search() {
   return router.push({ path: '/reports', query: { from: text(filters.from) || undefined, to: text(filters.to) || undefined } })
 }
 
+function clearFilters() {
+  if (!Object.keys(route.query).length) reload.value++
+  else router.push('/reports')
+}
+
 function changePage(page) {
   return router.push({ path: '/reports', query: { ...route.query, page: page ? String(page) : undefined } })
 }
@@ -62,6 +67,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
     <label>보고서 일자 시작 <input v-model="filters.from" type="date" /></label>
     <label>보고서 일자 끝 <input v-model="filters.to" type="date" /></label>
     <button type="submit">조회</button>
+    <button type="button" @click="clearFilters">초기화</button>
     <button type="button" :disabled="loading" @click="reload++">새로고침</button>
   </form>
 

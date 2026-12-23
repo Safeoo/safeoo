@@ -3,6 +3,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { login } from '../auth/session.js'
+import logo from '../assets/safeoo-mark.svg'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +31,7 @@ async function onSubmit() {
 
 <template>
   <form class="login" @submit.prevent="onSubmit">
-    <h1>Safeoo</h1>
+    <div class="login-brand"><img :src="logo" alt="" width="48" height="48" /><div><h1>Safeoo</h1><p>식품안전 업무 시스템</p></div></div>
     <label>아이디 <input v-model="username" autocomplete="username" required /></label>
     <label>비밀번호 <input v-model="password" type="password" autocomplete="current-password" required /></label>
     <p v-if="error" class="error" role="alert">{{ error }}</p>

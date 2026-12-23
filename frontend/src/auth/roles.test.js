@@ -4,19 +4,19 @@ import { menuFor, checkAccess, dashboardCards } from './roles.js'
 describe('역할별 메뉴 (PROJECT_SPEC §9.2)', () => {
   it('재고관리 담당자', () => {
     expect(menuFor('INVENTORY_MANAGER').map((m) => m.label)).toEqual([
-      '대시보드', '재고 조회', '소비기한 임박', '재고 변동·이동 불일치', 'LOT·납품 추적',
+      '대시보드', '재고 조회', '소비기한 임박', '재고 변동 및 이동 불일치', 'LOT 및 납품 추적',
     ])
   })
 
   it('품질관리 담당자', () => {
     expect(menuFor('QUALITY_MANAGER').map((m) => m.label)).toEqual([
-      '대시보드', '재고 조회', 'LOT·납품 추적', '회수 공고', '회수 건', '보고서',
+      '대시보드', '재고 조회', 'LOT 및 납품 추적', '회수 공고', '회수 건', '보고서',
     ])
   })
 
   it('시스템 관리자', () => {
     expect(menuFor('ADMIN').map((m) => m.label)).toEqual([
-      '대시보드', '재고 조회', '소비기한 임박', '이동 불일치', 'LOT·납품 추적', '회수 공고', '회수 건', '보고서', '운영',
+      '대시보드', '재고 조회', '소비기한 임박', '이동 불일치', 'LOT 및 납품 추적', '회수 공고', '회수 건', '보고서', '운영',
     ])
   })
 

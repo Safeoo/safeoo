@@ -25,6 +25,14 @@ async function search() {
     await router.replace({ path: '/trace', query: q })
   }
 }
+function clearFilters() {
+  Object.assign(filter, { lotNo: '', itemCode: '', direction: 'backward', customerCode: '', from: '', to: '' })
+  if (route.path === '/trace' && !Object.keys(route.query).length) {
+    trace.value = []
+    deliveries.value = null
+    error.value = ''
+  } else router.replace('/trace')
+}
 async function loadTrace() {
   error.value = ''; loading.value = true
   try {
@@ -55,7 +63,7 @@ watch(() => route.fullPath, () => {
 </script>
 
 <template>
-  <h1>LOT·납품 추적</h1>
+  <h1>LOT 및 납품 추적</h1>
   <form class="filters" @submit.prevent="search">
     <label>LOT 번호 <input v-model="filter.lotNo" required /></label>
     <label>품목 코드 <input v-model="filter.itemCode" /></label>
@@ -63,23 +71,28 @@ watch(() => route.fullPath, () => {
     <label>납품처 <input v-model="filter.customerCode" /></label>
     <label>시작일 <input v-model="filter.from" type="date" /></label><label>종료일 <input v-model="filter.to" type="date" /></label>
     <button>조회</button>
+    <button type="button" @click="clearFilters">초기화</button>
   </form>
   <p v-if="loading" role="status">추적 정보를 조회하고 있습니다.</p><p v-if="error" class="error" role="alert">{{ error }}</p>
-  <section v-if="!loading && !error" aria-label="LOT 추적 결과">
+  <p v-if="!route.query.lotNo && !loading" class="muted">LOT 번호를 입력하면 계보와 이동 및 납품 이력을 함께 조회합니다.</p>
+  <section v-if="!loading && !error && route.query.lotNo" aria-label="LOT 추적 결과">
     <h2>LOT genealogy</h2><p v-if="!trace.length" class="muted">연결된 LOT가 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>생산번호</th><th>관련 LOT</th><th>품목</th><th>사업장</th><th>공급사</th><th>사용량</th></tr></thead><tbody><tr v-for="row in trace" :key="`${row.productionNo}-${row.relatedLotNo}`"><td>{{ row.productionNo }}</td><td>{{ row.relatedLotNo }}</td><td>{{ row.relatedItemCode }}</td><td>{{ row.siteCode }}</td><td>{{ row.supplierCode || '-' }}</td><td>{{ number.format(row.qtyUsed) }}</td></tr></tbody></table></div>
     <section v-for="product in products" :key="`${product.productItem}/${product.productLot}`">
       <h2>{{ product.productItem }} / {{ product.productLot }} 유통 경로</h2>
-      <p v-for="move in product.movements" :key="move.shipmentNo">
-        {{ move.shipmentNo }}: {{ move.fromSite || '미확인' }} → {{ move.toSite || '미확인' }}
-        · 출고 {{ move.qtyOut ?? '미확인' }} / 입고 {{ move.qtyIn ?? '미확인' }} · {{ move.status }}
-      </p>
+      <ol v-if="product.movements?.length" class="movement-path">
+        <li v-for="move in product.movements" :key="move.shipmentNo">
+          <strong>{{ move.fromSite || '미확인' }} → {{ move.toSite || '미확인' }}</strong>
+          <span>이동 {{ move.shipmentNo }}, 출고 {{ move.qtyOut ?? '미확인' }} / 입고 {{ move.qtyIn ?? '미확인' }}</span>
+          <span class="badge" :class="{ warn: move.status === 'OVERDUE' || move.status === 'MISMATCH' }">{{ move.status }}</span>
+        </li>
+      </ol>
       <p v-if="!product.movements?.length">사업장 이동 이력이 없습니다.</p>
       <p v-for="delivery in product.netDeliveries" :key="delivery.customerCode">
         {{ delivery.customerCode }} 순납품량: {{ number.format(delivery.netQty) }} (전체 기간 출고 − 반품)
       </p>
     </section>
-    <h2>납품·반품 이력</h2><p v-if="!deliveries?.content?.length" class="muted">납품 이력이 없습니다.</p>
+    <h2>납품 및 반품 이력</h2><p v-if="!deliveries?.content?.length" class="muted">납품 이력이 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>시각(KST)</th><th>유형</th><th>납품처</th><th>LOT</th><th>수량</th></tr></thead><tbody><tr v-for="row in deliveries.content" :key="row.txnId"><td>{{ dateTime.format(new Date(row.occurredAt)) }}</td><td>{{ row.txnType }}</td><td>{{ row.customerCode }}</td><td>{{ row.lotNo }}</td><td>{{ number.format(row.qty) }} {{ row.unit }}</td></tr></tbody></table></div>
   </section>
 </template>

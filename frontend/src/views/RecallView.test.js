@@ -74,3 +74,17 @@ it('종료된 회수 건에는 대상 갱신 버튼이 보이지 않는다', asy
   await vi.waitFor(() => expect(host.textContent).toContain('COMPLETED'))
   expect(host.textContent).not.toContain('최신 거래로 대상 갱신')
 })
+
+it('상세 문구는 가운뎃점 대신 쉼표와 연결어로 구분한다', async () => {
+  api.mockResolvedValue({ caseId: 7, noticeId: 3, status: 'IN_PROGRESS',
+    lots: [{ lotId: 11, lotNo: 'P1', itemCode: 'P', selected: true }], stock: [{ lotId: 11, siteCode: 'F01', qty: 5 }],
+    targets: [{ targetId: 20, targetType: 'CUSTOMER', targetCode: 'C1', lotId: 11, shippedQty: 8, confirmedReturnedQty: null, selected: true }],
+    blockRequests: [{ requestId: 1, siteCode: 'F01', lotId: 11, status: 'FAILED', message: '연결 실패' }] })
+  await mount('/recalls/7')
+  await vi.waitFor(() => expect(host.textContent).toContain('C1'))
+  const text = host.textContent.replace(/\s+/g, ' ')
+  expect(text).not.toContain('·')
+  for (const shown of ['회수 건 7, 공고 3, IN_PROGRESS', '납품처 및 회수 대상', '차단 요청 및 실패 재전송', 'F01, LOT 11, FAILED']) {
+    expect(text).toContain(shown)
+  }
+})

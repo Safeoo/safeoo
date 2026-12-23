@@ -19,11 +19,11 @@ export const MENU = [
   { path: '/inventory/expiring', label: '소비기한 임박', screen: 'SCR-04', roles: [INV, ADM] },
   {
     path: '/inventory/movements',
-    label: { [INV]: '재고 변동·이동 불일치', [ADM]: '이동 불일치' },
+    label: { [INV]: '재고 변동 및 이동 불일치', [ADM]: '이동 불일치' },
     screen: 'SCR-05',
     roles: [INV, ADM],
   },
-  { path: '/trace', label: 'LOT·납품 추적', screen: 'SCR-06', roles: ALL },
+  { path: '/trace', label: 'LOT 및 납품 추적', screen: 'SCR-06', roles: ALL },
   { path: '/notices', label: '회수 공고', screen: 'SCR-07', roles: [QA, ADM] },
   { path: '/recalls', label: '회수 건', screen: 'SCR-08', roles: [QA, ADM] },
   { path: '/reports', label: '보고서', screen: 'SCR-09', roles: [QA, ADM] },
