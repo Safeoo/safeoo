@@ -84,6 +84,7 @@ class ApiAccessRulesTest {
             api(HttpMethod.PUT, "/api/recalls/7/lots", QA),
             api(HttpMethod.PATCH, "/api/recalls/7/status", QA),
             api(HttpMethod.PATCH, "/api/recalls/7/targets/5", QA),
+            api(HttpMethod.POST, "/api/recalls/7/targets/refresh", QA),
             api(HttpMethod.POST, "/api/recalls/7/block-requests", QA),
             api(HttpMethod.GET, "/api/reports", QA_ADM),
             api(HttpMethod.GET, "/api/reports/3/file", QA_ADM),
