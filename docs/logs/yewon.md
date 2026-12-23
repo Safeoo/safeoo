@@ -540,3 +540,9 @@
 ### 검증
 - PostgreSQL 적재·추적 통합 테스트와 백엔드 전체 337개 통과. 거부된 생산 소비와 중복 재전달이 계보를 늘리거나 사용량을 바꾸지 않는 회귀 테스트를 추가했다.
 - 프론트 전체 51개와 빌드, `git diff --check` 통과.
+
+## 2026-12-23 · Prometheus 애플리케이션 지표 제공
+
+- Micrometer Prometheus 레지스트리와 `/actuator/prometheus` 노출, HTTP 요청 히스토그램, Tomcat MBean 등록을 추가했다. 기존 health 상세 권한과 API 보안 규칙은 변경하지 않았다.
+- 테스트 환경은 지표 내보내기가 기본 비활성이라 통합 테스트에서만 Prometheus export를 활성화했다. 새 테스트 컨텍스트의 DB 풀을 2개로 제한하고 종료 시 닫아 전체 테스트의 연결 한도에 영향을 주지 않게 했다.
+- 실제 PostgreSQL 기반 통합 테스트와 전체 백엔드 424개 테스트가 통과했다. 별도 앱 기동에서 익명 Prometheus 200, 익명 보호 API 401, health 200 및 `http_server_requests_seconds_count`, `_bucket`, `tomcat_threads_` 출력을 확인했다.
