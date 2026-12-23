@@ -508,6 +508,67 @@
 - ⑪(`feat/chansol-ingest-recovery`)이 merge되면 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED)은 DUPLICATE_FILE로 옮기지 않는다. 그때 `RejectionAction.duplicate`의 해당 분기는 쓰이지 않게 되니 함께 정리한다
 - 테스트가 로컬 Docker DB의 업무 테이블을 비운다(`IngestTestDb`). 시연 데이터가 있을 때는 `DB_NAME=safeoo_test`로 돌린다. AGENTS.md §7에 적을지는 팀과 정한다
 
+## 2026-12-22 · ⑮ 부하 테스트 계획과 AWS 인프라 설계
+
+### 구현
+- `docs/infra/LOADTEST_PLAN.md`: 부하 테스트 목적·설정·시나리오·지표·판단 기준·재측정 조건·해석 시 한계
+- `docs/infra/ARCHITECTURE.md`: AWS 배포·부하 테스트 인프라(사양, 네트워크, 비밀값, 모니터링, 비용, 생략한 것, 구조 개선 후보)
+- `docs/infra/diagrams/`: draw.io 구성도 두 장(설명용, 제출용). AWS 공식 아이콘, PNG 포함
+
+### 결정과 이유
+- 부하 방식: VU 기반(`ramping-vus`) + think time 1초. 사람이 화면에서 조회하는 서비스라 "응답을 보고 다음 행동"에 가깝다. 병목 신호는 VU가 늘어도 TPS가 오르지 않는 정체 지점. 10분 연속 증가 + 2분 유지. 처음엔 요청률 기반(`ramping-arrival-rate`)으로 썼다가 바꿨다
+- 로컬은 스크립트 검증만 하고, 기준값·개선·재측정은 AWS에서 같은 조건으로 한다(로컬 DB와 RDS는 CPU가 달라 비교 불가)
+- 목표: 30 TPS(TPS = 초당 정상 처리 건수), 평균 ≤ 200ms, p95 ≤ 1초(NFR-PERF-03). 200ms는 Little 법칙(30 × 0.2 = 처리 중 요청 6개)과 p95 1초 대비 여유로 잡았다. 커넥션 풀 사용률로 해석하지 않는다
+- 사양: 앱 c6i.large, RDS db.m7g.large, 부하 발생기 c6i.large. 측정 대상과 발생기 모두 비버스트형(CPU 크레딧 변수 제거). 테스트할 때만 apply, 끝나면 destroy. 30시간 약 $13.80(추정)
+- 프론트: S3 + CloudFront. 한 도메인 아래 `/api/*`는 Internal ALB(VPC origin, 캐시 안 함, 쿠키·헤더 전달), 나머지는 S3(OAC). 세션 쿠키 + CSRF 쿠키 방식이라 같은 출처를 유지해야 코드 변경이 없다
+- SPA 경로: 라우터가 history 모드라 CloudFront Function으로 처리. 배포 전체에 걸리는 "오류 응답 → index.html"은 API 403·404까지 HTML로 바꾸므로 쓰지 않는다
+- k6도 CloudFront를 거친다(실사용 경로). 보조로 ALB 직접 측정을 한 번씩 해 CloudFront 구간을 분리한다
+- 세션: 수평 확장 실험은 ALB 스티키 세션으로 충분하다(서버에 묶인 상태는 로그인 세션뿐, CSRF는 쿠키). Redis 세션은 Auto Scaling·무중단 배포·장애 전환이 목표가 되면 검토하는 후보로 남겼다
+- 배치 중복: `IngestLock`(PostgreSQL advisory lock)과 `safeoo.ingest.cron=-`로 이미 막혀 있다. 확장 시 배치는 1번 EC2에서만(적재 파일이 로컬 폴더)
+- 비밀값은 Terraform state 밖에: RDS 마스터는 RDS 관리(Secrets Manager), 앱 계정은 CLI로 Parameter Store에 생성
+
+### 검증
+- 구성도는 draw.io CLI로 PNG를 내보내 겹침을 확인하고 고쳤다
+- 외부 리뷰 피드백을 항목별로 검토해 반영(k6 쿠키 유지, 발생기 사양, 보조 측정, 지표 확대, 해석 한계)하고, 이미 해결된 것(배치 중복, 앱 전용 계정)과 범위 밖(운영 이중화, WAF)을 구분했다
+
+### 미해결
+- 명세와 다른 점: 클라우드 배포(§1 제외 범위), AWS에서 프론트 분리(§11 배포 단위). 명세 반영은 별도 PR로 제안
+- 앱 내부 지표(Hikari·Tomcat·GC)를 CloudWatch로 보내려면 백엔드에 Micrometer 의존성 추가가 필요하다. 팀 공유 후 별도 브랜치
+- RDS PostgreSQL 18 지원 여부, Terraform의 CloudFront VPC origin 지원 버전 확인 필요
+
+## 2026-12-22 · ⑮ k6 부하 테스트 스크립트와 로컬 스크립트 검증
+
+### 구현
+- `loadtest/`: k6 스크립트. `smoke.js`(동작 확인), `load.js`(VU 0 → `MAX_VUS`, 10분 증가 + 2분 유지, think time 1초), `batch-concurrent.js`(배치 실행 중 일정 VU), `tools/timeline.py`(CSV를 30초 구간 표로 바꾸고 저하 지점 표시)
+- `docs/evidence/perf/01-local-script-check.md`: 로컬 스크립트 검증 결과
+
+### 결정과 이유
+- **로컬은 스크립트 검증만 한다.** 로컬 DB는 CPU 16스레드, RDS는 2 vCPU라 수치를 비교할 수 없다. 기준값·개선·재측정은 모두 AWS에서 같은 조건으로 한다
+- **부하 방식은 VU 기반(`ramping-vus`) + think time 1초.** 사람이 화면에서 조회하는 서비스라 "응답을 보고 다음 행동"에 가깝다. 병목 신호는 VU가 늘어도 TPS가 오르지 않는 정체 지점이다. 처음에 요청률 기반(`ramping-arrival-rate`)으로 썼다가 바꿨다
+- VU마다 한 번 로그인(CSRF 쿠키 → JSON 로그인)하고 `noCookiesReset: true`로 세션을 유지한다. 반복 1회 = 조회 1건 + think time. 로그인 요청은 `kind=auth`로 태그해 TPS에서 뺀다
+- LOT 추적(25%)은 `setup()`에서 실제 LOT(납품된 제품 LOT과 그 원료 LOT)을 모아 쓴다. 없는 LOT을 조회하면 빈 결과가 바로 나와 부하가 작게 잡히기 때문이다. 회수·공고(5%)는 품질 담당 권한이고 데이터가 없어 재고에 합쳤다
+- 비밀번호는 `LOADTEST_PASSWORD` 환경 변수로만 받는다. 실행할 때 `.env`의 `DEMO_USER_PASSWORD`를 넘긴다
+- 로컬 데이터는 별도 DB `safeoo_load`와 폴더 `data/load/`에 둔다(백엔드 테스트가 로컬 DB를 비우므로)
+
+### 검증
+- smoke: API 8종 × 3회, 조회 24건 200, 로그인은 처음 한 번만. `noCookiesReset`을 끄면 401
+- `load.js` 짧게(`MAX_VUS=20`, 1분 증가): 반복 1회 평균 1.11초(조회 약 0.1초 + think 1초), 오류 0. `timeline.py` 판정 동작 확인
+- 100만 건 적재 9분 20초(약 1,790행/초), 불일치·음수 재고 0
+
+### 미해결
+- 로컬 참고: 약 30 TPS 근처에서 DB CPU 포화, 무거운 쿼리 `countSummary`·`findLots`·`findDataAsOf`(`InventoryMapper`, 재고 화면 담당 영역). AWS에서 같은 병목이 보이면 협의 후 개선
+- 로컬 Docker `/dev/shm` 64MB 부족으로 병렬 쿼리 500 오류. `docker-compose.yml`에 `shm_size` 추가를 별도 제안
+- AWS 본 측정 전에 3분 탐색 측정으로 `MAX_VUS`를 조정한다
+
+### 리뷰 반영: 로그인 실패를 따로 판정 (PR #43)
+- 리뷰: 로그인 실패 시 `fail()`은 그 반복만 끝내고, 로그인은 `kind=auth`라 조회 오류율에서 빠진다. 실패한 VU는 조회를 보내지 않아 실제 부하가 줄어도 결과에 드러나지 않는다
+- 추가로 발견: 실패하면 `sleep(THINK)`에 닿지 못해 다음 반복이 바로 다시 로그인했다. 로그인은 비밀번호 해시 검증으로 비싸서 재시도 자체가 부하가 된다
+- 반영
+  - 로그인 실패율: 판단 기준 1% 미만, 5% 초과 시 자동 중단(시작 1분 유예)
+  - 요약에 `loginCount`(정상이면 최대 VU 수 + setup 1과 비슷), `loginFailRate` 추가
+  - 실패하면 think time만큼 쉬고 `fail()`
+- 검증(로컬, `safeoo_load`): smoke 통과(로그인 2회 = setup + VU 1), 짧은 load(VU 10)에서 로그인 11회·실패율 0, 틀린 비밀번호로 VU 5개를 돌리면 재시도가 VU당 초당 약 1회이고 62초에 로그인 기준 초과로 자동 중단
+
 ## 2026-12-23 · ⑮ 로컬 Prometheus·Grafana 지표 수집과 대시보드
 
 ### 구현
@@ -531,3 +592,44 @@
 - 예원 PR(지표 내보내기) merge 전에는 dev 앱에서 수집 대상이 down
 - (해결) 배치 지표 이름은 실제로 `spring_batch_job_active_seconds_count`였다. 추정한 이름이 틀려서, 테스트 DB에 적재를 돌려 확인하고 고쳤다
 - AWS 모니터링 EC2와 배포 스크립트는 `feat/yunsu-aws-deploy`에서 추가
+
+## 2026-12-23 · ⑮ 로컬 Jenkins CI
+
+### 구현
+- `infra/jenkins/`: Jenkins를 내 PC Docker로 실행(127.0.0.1:8081). JDK 17(Gradle 툴체인)·Node 22 포함 이미지, Configuration as Code로 관리자·자격 증명·작업을 코드로 관리
+- 멀티브랜치 파이프라인 `Safeoo CI`: dev와 PR만, 2분마다 저장소 확인(webhook 없음). PR은 dev와 합친 결과로 빌드하고 결과를 PR 체크로 남김
+- `Jenkinsfile`: 백엔드 테스트(실제 PostgreSQL, CI 전용 DB `safeoo_ci`) → 프론트 테스트 → 프론트 포함 jar 빌드·보관
+
+### 결정
+- 로컬 Docker(A안): 추가 비용 없음, 들어오는 연결이 없어 방화벽·webhook 설정이 필요 없음. 대신 PC가 켜져 있을 때만 동작
+- CI 전용 DB 분리: 테스트가 DB를 비우므로 개발용 `safeoo`·`safeoo_test`와 나눔. 실행기 1개로 빌드끼리도 겹치지 않게
+- 비밀값은 Docker secrets(`/run/secrets`)로만 전달: 컨테이너 환경 변수에 없어 빌드 로그·환경에서 보이지 않음. GitHub 토큰은 `infra/jenkins/.env`(Git 제외)
+- CI는 AI 설정을 덮어쓰지 않음: `SAFEOO_AI_ENABLED=false`를 넣었더니 기본값(AI 구현)을 전제로 한 테스트 18개가 실패했다. 테스트는 가짜 서버를 써서 외부 호출이 없다
+
+### 검증
+- 검증 전용 설정(로컬 저장소를 읽기 전용으로 붙임, 커밋 안 함)으로 이 브랜치의 `Jenkinsfile` 실행: 백엔드 422개 통과, 프론트 13개 파일 통과, jar 보관, 2분 12초
+- 설정 적용 확인: 작업 생성, 자격 증명 2개, 익명 접근 403, 비밀값이 환경 변수에 없음, 저장소 확인 동작(dev는 `Jenkinsfile`이 없어 대상 아님)
+- 실제 GitHub 토큰으로 PR 체크 표시는 사용자가 토큰을 넣은 뒤 확인
+
+### 미해결
+- dev에 `infra/jenkins/Jenkinsfile`이 들어가야 dev·PR 빌드가 시작됨
+- 저장소가 현재 공개(PUBLIC)라 읽기는 토큰 없이도 됨. 토큰은 PR 체크 표시에 필요
+- CD(AWS 배포)는 배포 스크립트가 dev에 들어간 뒤 추가
+
+### 리뷰 반영: 빌드 에이전트와 CI 전용 DB 컨테이너 (PR #48)
+- 리뷰: 모든 PR이 같은 `safeoo_ci`를 쓰는 점, 컨트롤러가 자격 증명을 가진 채 직접 빌드하는 점, CI DB 계정이 개발 계정과 같은 점
+- 구조 변경: 컨테이너 3개로 분리
+  - 컨트롤러: 실행기 0개(빌드 안 함), 비밀값은 여기만
+  - 빌드 에이전트: SSH로 연결, 비밀값 없음. CI DB 비밀번호는 백엔드 테스트 단계에서만 받음
+  - CI 전용 DB: 에이전트만 닿는 내부 네트워크, 계정 `safeoo_ci`(DB 소유자, 관리자 아님), 메모리(tmpfs)
+- 결정
+  - 계정만 나누지 않고 DB 컨테이너를 분리: Jenkins가 개발 DB에 접근할 경로 자체를 없앰. 개발 DB가 꺼져 있어도 CI가 돎
+  - 빌드별 DB는 만들지 않음: 에이전트 실행기가 1개라 빌드가 동시에 돌지 않는다. 실행기를 늘릴 때 검토
+  - 에이전트 연결은 SSH: 인바운드 에이전트는 접속 비밀값을 미리 알 수 없어 에이전트에 관리자 권한을 주거나 수동 복사가 필요함
+  - SSH 키와 CI DB 비밀번호는 `init-secrets.sh`가 `secrets/`(Git 제외)에 무작위로 생성
+- 문제 해결
+  - 에이전트가 SSH 키를 거부: `jenkins/ssh-agent` 이미지가 `/run`을 볼륨으로 잡아, 그 아래 마운트한 공개 키 파일이 가려졌다. `/etc/jenkins-agent/`로 옮김
+  - 백엔드 테스트 2개 실패(`IngestSchedulerTest`, 컨텍스트 로드 실패): 원인은 "remaining connection slots are reserved". dev 반영으로 테스트가 435개가 되면서, 캐시된 Spring 컨텍스트들의 커넥션 풀 합이 기본 한도 100을 넘었다. CI DB의 `max_connections`를 300으로 올림
+- 검증: PR-48 빌드 #3이 `build-agent`에서 통과(백엔드 435개, 프론트 14개 파일·74개, jar 보관). GitHub 체크 pass. 컨트롤러·에이전트 컨테이너 환경 변수에 비밀값 0, CI DB는 PC 포트 노출 없음
+- 정리: 개발 DB 컨테이너에 만들었던 `safeoo_ci` DB 삭제
+- 남은 것: 테스트가 늘면 로컬 개발 DB(한도 100)에서도 같은 연결 부족이 날 수 있음. 팀에 공유 필요
