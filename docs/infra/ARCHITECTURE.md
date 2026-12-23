@@ -34,6 +34,7 @@ CloudWatch: CloudFront·ALB·EC2·RDS 지표 → 대시보드 1개
 | 앱 EC2 | **c6i.large** (2 vCPU, 4GB), gp3 20GB | public 서브넷 (AZ a) | Spring Boot 실행(API + Batch 한 앱, DEC-006). JVM 힙 2GB |
 | RDS PostgreSQL | **db.m7g.large** (2 vCPU, 8GB), gp3 50GB, Single-AZ | private 서브넷 AZ a (앱 EC2와 같은 AZ. DB 서브넷 그룹은 AZ a·c) | PostgreSQL 실행. 100만 건 데이터와 인덱스 |
 | 부하 발생기 EC2 | **c6i.large** (2 vCPU, 4GB) | public 서브넷 (AZ c) | k6 실행. 기본은 CloudFront 도메인으로, 보조 측정은 ALB로 직접 요청 |
+| 모니터링 EC2 | **t3.small** (2 vCPU, 2GB) | public 서브넷 (AZ a) | Prometheus(앱 지표 5초 수집)·Grafana(Prometheus + CloudWatch). 들어오는 포트 없음, Session Manager 포트 포워딩으로 접속 |
 
 ### 앱과 DB에 t계열을 쓰지 않는 이유
 
@@ -52,6 +53,7 @@ t3는 Standard 모드에서 크레딧이 소진되면 기준 성능으로 제한
 
 - **앱 c6i.large**: 2 vCPU라 CPU 병목이 드러나기 쉽다. 4GB면 JVM 힙 2GB와 OS·CloudWatch Agent 여유가 있다.
 - **RDS db.m7g.large**: 8GB 메모리로 100만 건 거래 테이블과 인덱스 대부분이 공유 버퍼·OS 캐시에 올라간다. 디스크 I/O보다 쿼리 자체의 비용을 보게 된다.
+- **모니터링 t3.small**: 측정 대상이 아니라서 버스트형도 된다. 앱·부하 발생기와 따로 두어 수집·화면이 측정 자원을 쓰지 않게 한다. Jenkins를 함께 올리면 t3.medium 이상으로 올린다.
 - **부하 발생기 c6i.large**: 최대 VU 150 안팎을 12분 동안 계속 돌린다(LOADTEST_PLAN §3). 측정에 따라 최대 VU를 수백 개로 올릴 수 있다. t3.small(2GB, 버스트형)로는 메모리와 CPU 크레딧이 먼저 바닥날 수 있다. CPU·메모리를 대시보드에서 함께 보고, 포화되면 그 측정은 버린다.
 
 ### 배치 실행 위치
@@ -131,7 +133,7 @@ SSH 포트는 열지 않는다. 접속은 SSM Session Manager로 하고, DB 작�
 
 ## 6. 모니터링
 
-CloudWatch 대시보드 하나에 아래를 모은다. 판단 기준은 LOADTEST_PLAN §6이다.
+AWS 지표는 CloudWatch 대시보드에 모으고, 앱 내부 지표는 모니터링 EC2의 Prometheus가 수집한다. 두 가지를 모니터링 EC2의 Grafana에서 함께 본다(대시보드 "Safeoo 앱 성능", "Safeoo 인프라 (CloudWatch)", `infra/monitoring`). 판단 기준은 LOADTEST_PLAN §6이다.
 
 | 대상 | 지표 | 비고 |
 |---|---|---|
@@ -140,14 +142,14 @@ CloudWatch 대시보드 하나에 아래를 모은다. 판단 기준은 LOADTEST
 | 앱 EC2 | CPUUtilization, mem_used_percent | 메모리는 CloudWatch Agent 필요. 테스트 중 세부 모니터링(1분) |
 | RDS | CPUUtilization, FreeableMemory, DatabaseConnections | 기본 1분 단위 |
 | RDS 내부 | 대기 이벤트, 쿼리별 실행 시간 | Database Insights(기본 등급), `pg_stat_statements`, 느린 쿼리 로그(`log_min_duration_statement`, 파라미터 그룹) |
-| 앱 내부 | Hikari 활성·대기 커넥션, Tomcat 사용 중 스레드, JVM 힙, GC 시간 | Micrometer CloudWatch 레지스트리로 전송 |
+| 앱 내부 | TPS·응답 시간(API별), Hikari 활성·대기 커넥션, Tomcat 사용 중 스레드, JVM 힙, GC 시간, 배치 실행 | Micrometer Prometheus 레지스트리(`/actuator/prometheus`) → 모니터링 EC2의 Prometheus가 VPC 안에서 수집 |
 | 부하 발생기 | CPUUtilization, mem_used_percent | 부하 발생기가 한계가 아닌지 확인 (Agent) |
 
 **구간별 지연 분리**: k6가 재는 지연은 CloudFront를 거친 전체 시간이다. 두 가지로 나눠 본다.
 - ALB의 TargetResponseTime(백엔드 처리 시간)과 비교한다.
 - 같은 스크립트로 ALB에 직접 요청하는 보조 측정(LOADTEST_PLAN §5.1)과 비교한다.
 
-**앱 내부 지표는 백엔드 변경이 필요하다.** Micrometer CloudWatch 레지스트리 의존성과 `aws` 프로파일 설정을 백엔드에 추가해야 한다. 공통 영역이므로 팀에 공유한 뒤 별도 브랜치에서 적용한다. 적용 전까지는 Actuator 엔드포인트(`/actuator/metrics`)를 테스트 중에 직접 조회해 대신한다.
+**앱 내부 지표는 백엔드 변경이 필요하다.** Prometheus 레지스트리 의존성과 엔드포인트 노출 설정을 백엔드에 추가한다(예원 담당, 별도 PR). CloudWatch 레지스트리 대신 Prometheus를 쓰는 이유: 5초 단위로 수집할 수 있고, 로컬과 AWS에서 같은 대시보드를 쓸 수 있으며, CloudWatch 사용자 지표 요금이 들지 않는다. `/actuator/prometheus`는 외부에서 닿지 않는다(CloudFront는 `/api/*`만 ALB로 보냄).
 
 ## 7. 비용
 
@@ -157,11 +159,12 @@ CloudWatch 대시보드 하나에 아래를 모은다. 판단 기준은 LOADTEST
 | 앱 EC2 c6i.large | ~$0.10 |
 | ALB (기본 시간 요금) | ~$0.03 |
 | 부하 발생기 c6i.large | ~$0.10 |
+| 모니터링 t3.small | ~$0.03 |
 | 기타 (공인 IPv4, EBS, 세부 모니터링, Agent·앱 지표) | ~$0.03 |
 | CloudFront, S3 | 사용량 기준. 이번 규모에서는 거의 0 |
-| **합계** | **약 $0.46/시간** |
+| **합계** | **약 $0.49/시간** |
 
-**30시간 사용 시 약 $13.80.** 부하 발생기는 테스트하지 않는 시간(배포·적재 작업 중)에는 중지해 두면 그만큼 줄어든다. 배포·적재·테스트·개선 반복을 합친 예상 사용 시간이다. 단가는 추정값이며, 서울 리전의 실제 청구 금액으로 검증하지 않았다. `apply` 전에 AWS 요금 페이지로 다시 확인한다.
+**30시간 사용 시 약 $14.70.** 부하 발생기는 테스트하지 않는 시간(배포·적재 작업 중)에는 중지해 두면 그만큼 줄어든다. 배포·적재·테스트·개선 반복을 합친 예상 사용 시간이다. 단가는 추정값이며, 서울 리전의 실제 청구 금액으로 검증하지 않았다. `apply` 전에 AWS 요금 페이지로 다시 확인한다.
 
 - **CloudFront**: 요청 수와 전송량으로 과금되며 월 무료 사용량이 있다. 최대 VU 150(think time 1초, 최대 약 125 TPS)으로 12분 테스트하면 약 5만 건이다. 정확한 무료 한도는 적용 전에 확인한다.
 - **S3**: Vue 빌드 결과는 수 MB라 보관·요청 요금이 거의 없다.
