@@ -1,0 +1,22 @@
+{
+  "$comment": "AI-MATCH (F06-02) 출력 스키마 v2(v1과 같은 구조, 신뢰도 기준·근거 형식은 프롬프트에서 정한다). strict json_schema용이라 범위(confidence 0~1)·개수(최대 5) 제약은 넣지 않고 서버(AiMatchMapper)에서 검증한다. PROJECT_SPEC §10.4",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["candidates", "noMatchReason"],
+  "properties": {
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["itemCode", "confidence", "evidence"],
+        "properties": {
+          "itemCode": { "type": "string" },
+          "confidence": { "type": "number" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "noMatchReason": { "type": ["string", "null"] }
+  }
+}

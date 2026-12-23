@@ -126,6 +126,18 @@ class SpringAiNoticeMatcherTest {
     }
 
     @Test
+    @DisplayName("프롬프트 v2: 시스템 프롬프트에 신뢰도 기준과 근거 형식이 실리고 결과에 v2가 남는다")
+    void match_usesPromptV2() {
+        respond(toolCall("searchProducts", "{\"keyword\":\"돼지갈비\"}"));
+        respond(answer("{\"candidates\":[],\"noMatchReason\":\"자사 완제품 검색 결과가 공고 제품과 다르다\"}"));
+
+        MatchResult r = matcher.match(notice, null);
+
+        assertThat(r.promptVersion()).isEqualTo("v2");
+        assertThat(REQUESTS.get(0).toString()).contains("confidence 기준", "일치:", "차이:");
+    }
+
+    @Test
     @DisplayName("RC-24: Tool 결과에 없는 itemCode면 1번 재요청하고, 또 그러면 FAILED")
     void hallucinationRetriedOnceThenFails() {
         for (int i = 0; i < 2; i++) {
