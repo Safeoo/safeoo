@@ -142,7 +142,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
               <td>{{ n.businessName || '—' }}</td>
               <td>{{ n.gradeName || '—' }}</td>
               <td>
-                <template v-if="n.hazardType">{{ n.hazardType }} · {{ n.severityHint }}</template>
+                <template v-if="n.hazardType">{{ n.hazardType }} ({{ n.severityHint }})</template>
                 <span v-else-if="WARN.has(n.aiStatus)" class="badge warn">{{ AI_STATUS[n.aiStatus] }}</span>
                 <span v-else class="muted">대기</span>
               </td>

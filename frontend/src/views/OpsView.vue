@@ -187,10 +187,10 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
               <td colspan="11">
                 <ul class="steps">
                   <li v-for="step in detail.steps" :key="step.stepName">
-                    <strong>{{ step.stepName }}</strong> ·
+                    <strong>{{ step.stepName }}</strong>,
                     <span :class="{ error: BAD.has(step.status) }">{{ JOB_STATUS[step.status] ?? step.status }}</span>
-                    {{ duration(step.durationMs) }} · 읽음 {{ count(step.readCount) }} · 저장 {{ count(step.writeCount) }} ·
-                    건너뜀 {{ count(step.skipCount) }} · 커밋 {{ count(step.commitCount) }} · 롤백 {{ count(step.rollbackCount) }}
+                    {{ duration(step.durationMs) }}, 읽음 {{ count(step.readCount) }}, 저장 {{ count(step.writeCount) }},
+                    건너뜀 {{ count(step.skipCount) }}, 커밋 {{ count(step.commitCount) }}, 롤백 {{ count(step.rollbackCount) }}
                   </li>
                 </ul>
                 <span v-if="!detail.steps.length" class="muted">실행된 단계가 없습니다.</span>

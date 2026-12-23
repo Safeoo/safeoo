@@ -26,7 +26,7 @@ const candidateCodes = computed(() => new Set((candidates.value?.candidates ?? [
 const aiSummaryFailed = computed(() => WARN.has(notice.value?.aiStatus))
 const matchFailed = computed(() => ['AI_FAILED', 'MANUAL_REQUIRED'].includes(notice.value?.matchStatus))
 
-const percent = (value) => (value == null ? '규칙·수동' : `${Math.round(Number(value) * 100)}%`)
+const percent = (value) => (value == null ? '규칙 또는 수동' : `${Math.round(Number(value) * 100)}%`)
 
 async function loadCandidates() {
   candidates.value = await api(`/api/notices/${noticeId.value}/candidates`)
@@ -135,10 +135,10 @@ function backToList() {
   <template v-else-if="notice">
     <h1>{{ notice.productName || '(제품명 없음)' }}</h1>
     <p class="muted head">
-      {{ notice.businessName || '업체 정보 없음' }} · 회수 등급 {{ notice.gradeName || '—' }} ·
-      매칭 <span class="badge" :class="{ warn: WARN.has(notice.matchStatus) }">{{ MATCH_STATUS[notice.matchStatus] ?? '—' }}</span>
-      · 최초 수집 {{ time(notice.firstSeenAt) }}
-      <template v-if="notice.lastChangedAt && notice.lastChangedAt !== notice.firstSeenAt"> · 최종 변경 {{ time(notice.lastChangedAt) }}</template>
+      {{ notice.businessName || '업체 정보 없음' }}, 회수 등급 {{ notice.gradeName || '—' }},
+      매칭 <span class="badge" :class="{ warn: WARN.has(notice.matchStatus) }">{{ MATCH_STATUS[notice.matchStatus] ?? '—' }}</span>,
+      최초 수집 {{ time(notice.firstSeenAt) }}
+      <template v-if="notice.lastChangedAt && notice.lastChangedAt !== notice.firstSeenAt">, 최종 변경 {{ time(notice.lastChangedAt) }}</template>
     </p>
 
     <section class="panel" aria-labelledby="ai-summary">
@@ -146,8 +146,8 @@ function backToList() {
       <template v-if="notice.aiSummary">
         <p class="summary">{{ notice.aiSummary.summary }}</p>
         <p class="muted">
-          위해 유형 <strong>{{ notice.aiSummary.hazardType }}</strong> · 심각도 <strong>{{ notice.aiSummary.severityHint }}</strong>
-          · 식별 정보 {{ notice.aiSummary.keyIdentifiers.productName || '—' }} / {{ notice.aiSummary.keyIdentifiers.manufacturer || '—' }}
+          위해 유형 <strong>{{ notice.aiSummary.hazardType }}</strong>, 심각도 <strong>{{ notice.aiSummary.severityHint }}</strong>,
+          식별 정보 {{ notice.aiSummary.keyIdentifiers.productName || '—' }} / {{ notice.aiSummary.keyIdentifiers.manufacturer || '—' }}
         </p>
       </template>
       <p v-else-if="aiSummaryFailed" class="warning" role="status">
@@ -178,7 +178,7 @@ function backToList() {
         수동 검색으로 후보를 추가하세요.
       </p>
       <p v-else-if="notice.matchStatus === 'NO_MATCH' && notice.aiNoMatchReason" class="muted">AI 판단: {{ notice.aiNoMatchReason }}</p>
-      <p class="muted note">자사 품목·LOT·거래 이력은 가상 데이터(시연용)입니다. 실제 업체의 거래 사실이 아닙니다.</p>
+      <p class="muted note">자사 품목, LOT 및 거래 이력은 가상 데이터(시연용)입니다. 실제 업체의 거래 사실이 아닙니다.</p>
       <p v-if="message" class="error" role="alert">{{ message }}</p>
 
       <p v-if="!candidates?.candidates.length" class="muted">후보가 없습니다.<template v-if="canEdit"> 아래 수동 검색으로 추가할 수 있습니다.</template></p>
@@ -199,7 +199,7 @@ function backToList() {
               <td>
                 <span class="badge" :class="{ warn: WARN.has(c.status), ok: c.status === 'ACCEPTED' }">{{ CANDIDATE_STATUS[c.status] }}</span>
                 <span v-if="c.reviewedBeforeChange" class="badge warn" title="공고 내용이 바뀌기 전에 검토했습니다">공고 변경 전 검토</span>
-                <div v-if="c.reviewedAt" class="muted small">{{ c.reviewedBy }} · {{ time(c.reviewedAt) }}<template v-if="c.reviewComment"> · {{ c.reviewComment }}</template></div>
+                <div v-if="c.reviewedAt" class="muted small">{{ c.reviewedBy }}, {{ time(c.reviewedAt) }}<template v-if="c.reviewComment">, {{ c.reviewComment }}</template></div>
               </td>
               <td v-if="canEdit">
                 <template v-if="c.status === 'PENDING'">

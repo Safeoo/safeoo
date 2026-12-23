@@ -46,7 +46,7 @@ async function onLogout() {
           </RouterLink>
         </div>
       </nav>
-      <p class="sidebar-foot">Safeoo · 내부 업무 시스템</p>
+      <p class="sidebar-foot">Safeoo 내부 업무 시스템</p>
     </aside>
 
     <header class="app-topbar">

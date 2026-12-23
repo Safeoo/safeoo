@@ -66,7 +66,7 @@ onUnmounted(() => { mounted = false })
   <template v-else>
     <p v-if="result?.freshness?.warning" class="freshness-alert" role="status">
       수신 이상 사업장이 있습니다
-      (미수신 {{ result.freshness.noDataSites }} · 지연 {{ result.freshness.staleSites }} · 순번 누락 {{ result.freshness.missingSeqSites }}).
+      (미수신 {{ result.freshness.noDataSites }}, 지연 {{ result.freshness.staleSites }}, 순번 누락 {{ result.freshness.missingSeqSites }}).
       재고 카드 수치가 최신이 아닐 수 있습니다.
     </p>
     <div class="cards">

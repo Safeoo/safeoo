@@ -95,7 +95,7 @@ for (const section of sections) {
 </script>
 
 <template>
-  <h1>소비기한 임박·만료 재고</h1>
+  <h1>소비기한 임박 및 만료 재고</h1>
   <form class="expiry-filters" @submit.prevent="search">
     <label>사업장 코드 <input v-model="filter.siteCode" /></label>
     <label>기준일 <input v-model="filter.baseDate" type="date" min="0001-01-01" max="9999-12-31" /></label>

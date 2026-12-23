@@ -79,7 +79,7 @@ describe('대시보드 (SCR-02)', () => {
     respond(() => Promise.resolve(adminDashboard))
     await mount('ADMIN')
     await vi.waitFor(() => expect(cardEl('INVENTORY_SUMMARY')).toBeTruthy())
-    expect(host.querySelector('.freshness-alert').textContent).toContain('미수신 2 · 지연 1 · 순번 누락 0')
+    expect(host.querySelector('.freshness-alert').textContent).toContain('미수신 2, 지연 1, 순번 누락 0')
     const badged = [...host.querySelectorAll('[data-card]')].filter((el) => el.querySelector('.badge'))
       .map((el) => el.dataset.card)
     expect(badged).toEqual(['INVENTORY_SUMMARY', 'EXPIRING', 'TRANSFER_DISCREPANCY'])
