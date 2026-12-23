@@ -22,17 +22,23 @@
         </constructor>
     </resultMap>
 
-    <!-- ix_item_name(gin_trgm_ops). 검색어의 %·_는 서비스에서 지운다 -->
+    <!-- ix_item_name(gin_trgm_ops). 검색어의 %·_는 서비스에서 지운다.
+         keyword가 null이면 공급사명으로만 거른다(서비스가 공급사명이 있을 때만 이렇게 부른다) -->
     <select id="searchItems" resultMap="itemHit">
         SELECT i.item_code, i.item_type, i.name, i.category, s.name AS supplier_name
         FROM item i
         LEFT JOIN supplier s ON s.supplier_id = i.supplier_id
         WHERE i.item_type = #{itemType}
+        <if test="keyword != null">
           AND (i.name ILIKE '%' || #{keyword} || '%' OR similarity(i.name, #{keyword}) &gt;= 0.2)
+        </if>
         <if test="supplierName != null">
           AND s.name ILIKE '%' || #{supplierName} || '%'
         </if>
-        ORDER BY similarity(i.name, #{keyword}) DESC, i.item_code
+        <choose>
+          <when test="keyword != null">ORDER BY similarity(i.name, #{keyword}) DESC, i.item_code</when>
+          <otherwise>ORDER BY i.item_code</otherwise>
+        </choose>
         LIMIT #{limit}
     </select>
 

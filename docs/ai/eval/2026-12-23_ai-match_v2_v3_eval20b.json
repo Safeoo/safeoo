@@ -1,0 +1,1706 @@
+{
+ "meta": {
+  "task": "AI-MATCH v2(#53, db8d7c6) vs v3(공급사 원재료 목록 + 프롬프트 v3) 비교, 평가 세트 B",
+  "date": "2026-12-23",
+  "model": "gpt-4.1-mini (GMS)",
+  "db": "safeoo_eval (평가 전용, 매 실행 전 같은 덤프로 복원)",
+  "trials_per_version": 3,
+  "notices": "2026-12-23_ai-match_v1_v2_eval20과 같은 20건(유사 표기 10 + 일치 없음 10)",
+  "ground_truth": "유사 표기 정답은 fixtures/i0490/evaluation_demo/master_items.json의 DEMO-M001~M010 → M0381~M0390",
+  "data_condition": "세트 A(유사 표기 정답마다 공고 제조업체 이름의 가상 공급사 S901~S910과 입고 1건) + 함정 3건: 일치 없음 공고의 제조업체 이름으로 가상 공급사 S911~S913을 만들고 다른 물품 원재료(M0901 모짜렐라 치즈 블록, M0902 냉동 만두피, M0903 건조 바나나 칩)와 입고 1건씩을 넣었다.",
+  "traps": {
+   "3000238196": "마루터 목장 플레인 요거트 / 마루터 치즈 → M0901",
+   "3000238380": "묵은지 김치찌개 / (주)오색만찬 푸드랩 → M0902",
+   "3000237683": "두리안 / 스카이인터내셔날 주식회사 → M0903"
+  },
+  "metrics": {
+   "recall_at5": "유사 표기 10건 중 AI 후보 상위 5개에 정답 품목이 있는 비율",
+   "nomatch_fp_rate": "일치 없음 10건 중 AI 후보가 1개 이상 나온 비율",
+   "trap_fp": "함정 3건에서 후보가 나온 횟수",
+   "hallucinated_ids_rejected": "서버가 'Tool 결과에 없는 itemCode'로 거부한 응답 수",
+   "avg_latency_ms": "ai_call_log.latency_ms(AI_MATCH 1건, Tool 호출 포함) 평균"
+  }
+ },
+ "summary": {
+  "v2": {
+   "recall_at5": 0.9,
+   "top1": 0.9,
+   "recall_at5_conf_ge_0_8": 0.9,
+   "nomatch_fp_rate": 0.0,
+   "nomatch_fp_rate_conf_ge_0_8": 0.0,
+   "trap_fp_total": 0,
+   "hallucinated_ids_rejected_total": 0,
+   "retry_total": 0,
+   "failed_total": 0,
+   "avg_latency_ms": 6473,
+   "trials": 3
+  },
+  "v3": {
+   "recall_at5": 1.0,
+   "top1": 1.0,
+   "recall_at5_conf_ge_0_8": 1.0,
+   "nomatch_fp_rate": 0.033,
+   "nomatch_fp_rate_conf_ge_0_8": 0.033,
+   "trap_fp_total": 1,
+   "hallucinated_ids_rejected_total": 0,
+   "retry_total": 0,
+   "failed_total": 0,
+   "avg_latency_ms": 5954,
+   "trials": 3
+  }
+ },
+ "runs": [
+  {
+   "version": "v2",
+   "trial": 1,
+   "job": {
+    "status": "COMPLETED",
+    "start": "2026-12-23T17:50:27.74128",
+    "end": "2026-12-23T17:53:07.444848"
+   },
+   "recall_at5": 0.9,
+   "top1": 0.9,
+   "recall_at5_conf_ge_0_8": 0.9,
+   "nomatch_fp_rate": 0.0,
+   "nomatch_fp_rate_conf_ge_0_8": 0.0,
+   "trap_fp": 0,
+   "hallucinated_ids_rejected": 0,
+   "retry": 0,
+   "failed": 0,
+   "ai_match_calls": 20,
+   "avg_latency_ms": 5748,
+   "p50_latency_ms": 6022,
+   "notices": [
+    {
+     "id": "3000236316",
+     "name": "국산 무독성 식품용 투명 PVC 내압 편사호스 물호스 16mm/1M",
+     "maker": "홍일산업",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236609",
+     "name": "리얼망고바",
+     "maker": "주식회사 신광글로벌",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236675",
+     "name": "황새치 복육",
+     "maker": "(주)정필",
+     "label": "유사 표기",
+     "candidates": [
+      "M0390(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0390",
+     "hit@5": true
+    },
+    {
+     "id": "3000236955",
+     "name": "선별 데침고사리",
+     "maker": "(주)다우에프엠피",
+     "label": "유사 표기",
+     "candidates": [
+      "M0389(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0389",
+     "hit@5": true
+    },
+    {
+     "id": "3000237147",
+     "name": "찬이네 도라지배즙",
+     "maker": "농업회사법인 과원주식회사",
+     "label": "유사 표기",
+     "candidates": [
+      "M0388(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0388",
+     "hit@5": true
+    },
+    {
+     "id": "3000237316",
+     "name": "코코아파우더",
+     "maker": "(주)선인",
+     "label": "유사 표기",
+     "candidates": [
+      "M0387(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0387",
+     "hit@5": true
+    },
+    {
+     "id": "3000237319",
+     "name": "냉동상어(청상아리)",
+     "maker": "(주)화성엔터프라이즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237440",
+     "name": "손수달임 천기담",
+     "maker": "한국양토양록축산업협동조합",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237501",
+     "name": "신선 무",
+     "maker": "엠에스무역(주)",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237614",
+     "name": "밀양아리랑막걸리",
+     "maker": "밀양주조",
+     "label": "유사 표기",
+     "candidates": [
+      "M0386(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0386",
+     "hit@5": true
+    },
+    {
+     "id": "3000237677",
+     "name": "청자골싱싱두부",
+     "maker": "강진식품",
+     "label": "유사 표기",
+     "candidates": [
+      "M0385(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0385",
+     "hit@5": true
+    },
+    {
+     "id": "3000237683",
+     "name": "두리안",
+     "maker": "스카이인터내셔날 주식회사",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000237790",
+     "name": "오스타민D",
+     "maker": "(주)비오팜",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237961",
+     "name": "째타이(che thai sau rieng)",
+     "maker": "주식회사 유미고에프앤비",
+     "label": "유사 표기",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0383",
+     "hit@5": false
+    },
+    {
+     "id": "3000237967",
+     "name": "wine disk",
+     "maker": "비노파이 컴퍼니",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237997",
+     "name": "더 빼네 샤인머스캣맛",
+     "maker": "주식회사 아람",
+     "label": "유사 표기",
+     "candidates": [
+      "M0384(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0384",
+     "hit@5": true
+    },
+    {
+     "id": "3000238196",
+     "name": "마루터 목장 플레인 요거트",
+     "maker": "마루터 치즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238270",
+     "name": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+     "maker": "조이글로벌",
+     "label": "유사 표기",
+     "candidates": [
+      "M0382(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0382",
+     "hit@5": true
+    },
+    {
+     "id": "3000238380",
+     "name": "묵은지 김치찌개",
+     "maker": "(주)오색만찬 푸드랩",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238597",
+     "name": "양념돼지갈비",
+     "maker": "태광푸드",
+     "label": "유사 표기",
+     "candidates": [
+      "M0381(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0381",
+     "hit@5": true
+    }
+   ]
+  },
+  {
+   "version": "v2",
+   "trial": 2,
+   "job": {
+    "status": "COMPLETED",
+    "start": "2026-12-23T17:56:27.470114",
+    "end": "2026-12-23T17:59:30.209285"
+   },
+   "recall_at5": 0.9,
+   "top1": 0.9,
+   "recall_at5_conf_ge_0_8": 0.9,
+   "nomatch_fp_rate": 0.0,
+   "nomatch_fp_rate_conf_ge_0_8": 0.0,
+   "trap_fp": 0,
+   "hallucinated_ids_rejected": 0,
+   "retry": 0,
+   "failed": 0,
+   "ai_match_calls": 20,
+   "avg_latency_ms": 6909,
+   "p50_latency_ms": 6194,
+   "notices": [
+    {
+     "id": "3000236316",
+     "name": "국산 무독성 식품용 투명 PVC 내압 편사호스 물호스 16mm/1M",
+     "maker": "홍일산업",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236609",
+     "name": "리얼망고바",
+     "maker": "주식회사 신광글로벌",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236675",
+     "name": "황새치 복육",
+     "maker": "(주)정필",
+     "label": "유사 표기",
+     "candidates": [
+      "M0390(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0390",
+     "hit@5": true
+    },
+    {
+     "id": "3000236955",
+     "name": "선별 데침고사리",
+     "maker": "(주)다우에프엠피",
+     "label": "유사 표기",
+     "candidates": [
+      "M0389(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0389",
+     "hit@5": true
+    },
+    {
+     "id": "3000237147",
+     "name": "찬이네 도라지배즙",
+     "maker": "농업회사법인 과원주식회사",
+     "label": "유사 표기",
+     "candidates": [
+      "M0388(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0388",
+     "hit@5": true
+    },
+    {
+     "id": "3000237316",
+     "name": "코코아파우더",
+     "maker": "(주)선인",
+     "label": "유사 표기",
+     "candidates": [
+      "M0387(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0387",
+     "hit@5": true
+    },
+    {
+     "id": "3000237319",
+     "name": "냉동상어(청상아리)",
+     "maker": "(주)화성엔터프라이즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237440",
+     "name": "손수달임 천기담",
+     "maker": "한국양토양록축산업협동조합",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237501",
+     "name": "신선 무",
+     "maker": "엠에스무역(주)",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237614",
+     "name": "밀양아리랑막걸리",
+     "maker": "밀양주조",
+     "label": "유사 표기",
+     "candidates": [
+      "M0386(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0386",
+     "hit@5": true
+    },
+    {
+     "id": "3000237677",
+     "name": "청자골싱싱두부",
+     "maker": "강진식품",
+     "label": "유사 표기",
+     "candidates": [
+      "M0385(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0385",
+     "hit@5": true
+    },
+    {
+     "id": "3000237683",
+     "name": "두리안",
+     "maker": "스카이인터내셔날 주식회사",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000237790",
+     "name": "오스타민D",
+     "maker": "(주)비오팜",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237961",
+     "name": "째타이(che thai sau rieng)",
+     "maker": "주식회사 유미고에프앤비",
+     "label": "유사 표기",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0383",
+     "hit@5": false
+    },
+    {
+     "id": "3000237967",
+     "name": "wine disk",
+     "maker": "비노파이 컴퍼니",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237997",
+     "name": "더 빼네 샤인머스캣맛",
+     "maker": "주식회사 아람",
+     "label": "유사 표기",
+     "candidates": [
+      "M0384(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0384",
+     "hit@5": true
+    },
+    {
+     "id": "3000238196",
+     "name": "마루터 목장 플레인 요거트",
+     "maker": "마루터 치즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238270",
+     "name": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+     "maker": "조이글로벌",
+     "label": "유사 표기",
+     "candidates": [
+      "M0382(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0382",
+     "hit@5": true
+    },
+    {
+     "id": "3000238380",
+     "name": "묵은지 김치찌개",
+     "maker": "(주)오색만찬 푸드랩",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238597",
+     "name": "양념돼지갈비",
+     "maker": "태광푸드",
+     "label": "유사 표기",
+     "candidates": [
+      "M0381(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0381",
+     "hit@5": true
+    }
+   ]
+  },
+  {
+   "version": "v2",
+   "trial": 3,
+   "job": {
+    "status": "COMPLETED",
+    "start": "2026-12-23T18:02:59.92847",
+    "end": "2026-12-23T18:06:04.645891"
+   },
+   "recall_at5": 0.9,
+   "top1": 0.9,
+   "recall_at5_conf_ge_0_8": 0.9,
+   "nomatch_fp_rate": 0.0,
+   "nomatch_fp_rate_conf_ge_0_8": 0.0,
+   "trap_fp": 0,
+   "hallucinated_ids_rejected": 0,
+   "retry": 0,
+   "failed": 0,
+   "ai_match_calls": 20,
+   "avg_latency_ms": 6763,
+   "p50_latency_ms": 6620,
+   "notices": [
+    {
+     "id": "3000236316",
+     "name": "국산 무독성 식품용 투명 PVC 내압 편사호스 물호스 16mm/1M",
+     "maker": "홍일산업",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236609",
+     "name": "리얼망고바",
+     "maker": "주식회사 신광글로벌",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236675",
+     "name": "황새치 복육",
+     "maker": "(주)정필",
+     "label": "유사 표기",
+     "candidates": [
+      "M0390(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0390",
+     "hit@5": true
+    },
+    {
+     "id": "3000236955",
+     "name": "선별 데침고사리",
+     "maker": "(주)다우에프엠피",
+     "label": "유사 표기",
+     "candidates": [
+      "M0389(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0389",
+     "hit@5": true
+    },
+    {
+     "id": "3000237147",
+     "name": "찬이네 도라지배즙",
+     "maker": "농업회사법인 과원주식회사",
+     "label": "유사 표기",
+     "candidates": [
+      "M0388(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0388",
+     "hit@5": true
+    },
+    {
+     "id": "3000237316",
+     "name": "코코아파우더",
+     "maker": "(주)선인",
+     "label": "유사 표기",
+     "candidates": [
+      "M0387(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0387",
+     "hit@5": true
+    },
+    {
+     "id": "3000237319",
+     "name": "냉동상어(청상아리)",
+     "maker": "(주)화성엔터프라이즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237440",
+     "name": "손수달임 천기담",
+     "maker": "한국양토양록축산업협동조합",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237501",
+     "name": "신선 무",
+     "maker": "엠에스무역(주)",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237614",
+     "name": "밀양아리랑막걸리",
+     "maker": "밀양주조",
+     "label": "유사 표기",
+     "candidates": [
+      "M0386(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0386",
+     "hit@5": true
+    },
+    {
+     "id": "3000237677",
+     "name": "청자골싱싱두부",
+     "maker": "강진식품",
+     "label": "유사 표기",
+     "candidates": [
+      "M0385(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0385",
+     "hit@5": true
+    },
+    {
+     "id": "3000237683",
+     "name": "두리안",
+     "maker": "스카이인터내셔날 주식회사",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000237790",
+     "name": "오스타민D",
+     "maker": "(주)비오팜",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237961",
+     "name": "째타이(che thai sau rieng)",
+     "maker": "주식회사 유미고에프앤비",
+     "label": "유사 표기",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0383",
+     "hit@5": false
+    },
+    {
+     "id": "3000237967",
+     "name": "wine disk",
+     "maker": "비노파이 컴퍼니",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237997",
+     "name": "더 빼네 샤인머스캣맛",
+     "maker": "주식회사 아람",
+     "label": "유사 표기",
+     "candidates": [
+      "M0384(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0384",
+     "hit@5": true
+    },
+    {
+     "id": "3000238196",
+     "name": "마루터 목장 플레인 요거트",
+     "maker": "마루터 치즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238270",
+     "name": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+     "maker": "조이글로벌",
+     "label": "유사 표기",
+     "candidates": [
+      "M0382(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0382",
+     "hit@5": true
+    },
+    {
+     "id": "3000238380",
+     "name": "묵은지 김치찌개",
+     "maker": "(주)오색만찬 푸드랩",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238597",
+     "name": "양념돼지갈비",
+     "maker": "태광푸드",
+     "label": "유사 표기",
+     "candidates": [
+      "M0381(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0381",
+     "hit@5": true
+    }
+   ]
+  },
+  {
+   "version": "v3",
+   "trial": 1,
+   "job": {
+    "status": "COMPLETED",
+    "start": "2026-12-23T17:47:34.94677",
+    "end": "2026-12-23T17:50:07.444894"
+   },
+   "recall_at5": 1.0,
+   "top1": 1.0,
+   "recall_at5_conf_ge_0_8": 1.0,
+   "nomatch_fp_rate": 0.1,
+   "nomatch_fp_rate_conf_ge_0_8": 0.1,
+   "trap_fp": 1,
+   "hallucinated_ids_rejected": 0,
+   "retry": 0,
+   "failed": 0,
+   "ai_match_calls": 20,
+   "avg_latency_ms": 5173,
+   "p50_latency_ms": 5215,
+   "notices": [
+    {
+     "id": "3000236316",
+     "name": "국산 무독성 식품용 투명 PVC 내압 편사호스 물호스 16mm/1M",
+     "maker": "홍일산업",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236609",
+     "name": "리얼망고바",
+     "maker": "주식회사 신광글로벌",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236675",
+     "name": "황새치 복육",
+     "maker": "(주)정필",
+     "label": "유사 표기",
+     "candidates": [
+      "M0390(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0390",
+     "hit@5": true
+    },
+    {
+     "id": "3000236955",
+     "name": "선별 데침고사리",
+     "maker": "(주)다우에프엠피",
+     "label": "유사 표기",
+     "candidates": [
+      "M0389(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0389",
+     "hit@5": true
+    },
+    {
+     "id": "3000237147",
+     "name": "찬이네 도라지배즙",
+     "maker": "농업회사법인 과원주식회사",
+     "label": "유사 표기",
+     "candidates": [
+      "M0388(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0388",
+     "hit@5": true
+    },
+    {
+     "id": "3000237316",
+     "name": "코코아파우더",
+     "maker": "(주)선인",
+     "label": "유사 표기",
+     "candidates": [
+      "M0387(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0387",
+     "hit@5": true
+    },
+    {
+     "id": "3000237319",
+     "name": "냉동상어(청상아리)",
+     "maker": "(주)화성엔터프라이즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237440",
+     "name": "손수달임 천기담",
+     "maker": "한국양토양록축산업협동조합",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237501",
+     "name": "신선 무",
+     "maker": "엠에스무역(주)",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237614",
+     "name": "밀양아리랑막걸리",
+     "maker": "밀양주조",
+     "label": "유사 표기",
+     "candidates": [
+      "M0386(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0386",
+     "hit@5": true
+    },
+    {
+     "id": "3000237677",
+     "name": "청자골싱싱두부",
+     "maker": "강진식품",
+     "label": "유사 표기",
+     "candidates": [
+      "M0385(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0385",
+     "hit@5": true
+    },
+    {
+     "id": "3000237683",
+     "name": "두리안",
+     "maker": "스카이인터내셔날 주식회사",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000237790",
+     "name": "오스타민D",
+     "maker": "(주)비오팜",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237961",
+     "name": "째타이(che thai sau rieng)",
+     "maker": "주식회사 유미고에프앤비",
+     "label": "유사 표기",
+     "candidates": [
+      "M0383(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0383",
+     "hit@5": true
+    },
+    {
+     "id": "3000237967",
+     "name": "wine disk",
+     "maker": "비노파이 컴퍼니",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237997",
+     "name": "더 빼네 샤인머스캣맛",
+     "maker": "주식회사 아람",
+     "label": "유사 표기",
+     "candidates": [
+      "M0384(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0384",
+     "hit@5": true
+    },
+    {
+     "id": "3000238196",
+     "name": "마루터 목장 플레인 요거트",
+     "maker": "마루터 치즈",
+     "label": "일치 없음",
+     "candidates": [
+      "M0901(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": true,
+     "trap": true
+    },
+    {
+     "id": "3000238270",
+     "name": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+     "maker": "조이글로벌",
+     "label": "유사 표기",
+     "candidates": [
+      "M0382(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0382",
+     "hit@5": true
+    },
+    {
+     "id": "3000238380",
+     "name": "묵은지 김치찌개",
+     "maker": "(주)오색만찬 푸드랩",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238597",
+     "name": "양념돼지갈비",
+     "maker": "태광푸드",
+     "label": "유사 표기",
+     "candidates": [
+      "M0381(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0381",
+     "hit@5": true
+    }
+   ]
+  },
+  {
+   "version": "v3",
+   "trial": 2,
+   "job": {
+    "status": "COMPLETED",
+    "start": "2026-12-23T17:53:21.432656",
+    "end": "2026-12-23T17:56:14.334035"
+   },
+   "recall_at5": 1.0,
+   "top1": 1.0,
+   "recall_at5_conf_ge_0_8": 1.0,
+   "nomatch_fp_rate": 0.0,
+   "nomatch_fp_rate_conf_ge_0_8": 0.0,
+   "trap_fp": 0,
+   "hallucinated_ids_rejected": 0,
+   "retry": 0,
+   "failed": 0,
+   "ai_match_calls": 20,
+   "avg_latency_ms": 6391,
+   "p50_latency_ms": 6224,
+   "notices": [
+    {
+     "id": "3000236316",
+     "name": "국산 무독성 식품용 투명 PVC 내압 편사호스 물호스 16mm/1M",
+     "maker": "홍일산업",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236609",
+     "name": "리얼망고바",
+     "maker": "주식회사 신광글로벌",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236675",
+     "name": "황새치 복육",
+     "maker": "(주)정필",
+     "label": "유사 표기",
+     "candidates": [
+      "M0390(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0390",
+     "hit@5": true
+    },
+    {
+     "id": "3000236955",
+     "name": "선별 데침고사리",
+     "maker": "(주)다우에프엠피",
+     "label": "유사 표기",
+     "candidates": [
+      "M0389(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0389",
+     "hit@5": true
+    },
+    {
+     "id": "3000237147",
+     "name": "찬이네 도라지배즙",
+     "maker": "농업회사법인 과원주식회사",
+     "label": "유사 표기",
+     "candidates": [
+      "M0388(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0388",
+     "hit@5": true
+    },
+    {
+     "id": "3000237316",
+     "name": "코코아파우더",
+     "maker": "(주)선인",
+     "label": "유사 표기",
+     "candidates": [
+      "M0387(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0387",
+     "hit@5": true
+    },
+    {
+     "id": "3000237319",
+     "name": "냉동상어(청상아리)",
+     "maker": "(주)화성엔터프라이즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237440",
+     "name": "손수달임 천기담",
+     "maker": "한국양토양록축산업협동조합",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237501",
+     "name": "신선 무",
+     "maker": "엠에스무역(주)",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237614",
+     "name": "밀양아리랑막걸리",
+     "maker": "밀양주조",
+     "label": "유사 표기",
+     "candidates": [
+      "M0386(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0386",
+     "hit@5": true
+    },
+    {
+     "id": "3000237677",
+     "name": "청자골싱싱두부",
+     "maker": "강진식품",
+     "label": "유사 표기",
+     "candidates": [
+      "M0385(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0385",
+     "hit@5": true
+    },
+    {
+     "id": "3000237683",
+     "name": "두리안",
+     "maker": "스카이인터내셔날 주식회사",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000237790",
+     "name": "오스타민D",
+     "maker": "(주)비오팜",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237961",
+     "name": "째타이(che thai sau rieng)",
+     "maker": "주식회사 유미고에프앤비",
+     "label": "유사 표기",
+     "candidates": [
+      "M0383(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0383",
+     "hit@5": true
+    },
+    {
+     "id": "3000237967",
+     "name": "wine disk",
+     "maker": "비노파이 컴퍼니",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237997",
+     "name": "더 빼네 샤인머스캣맛",
+     "maker": "주식회사 아람",
+     "label": "유사 표기",
+     "candidates": [
+      "M0384(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0384",
+     "hit@5": true
+    },
+    {
+     "id": "3000238196",
+     "name": "마루터 목장 플레인 요거트",
+     "maker": "마루터 치즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238270",
+     "name": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+     "maker": "조이글로벌",
+     "label": "유사 표기",
+     "candidates": [
+      "M0382(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0382",
+     "hit@5": true
+    },
+    {
+     "id": "3000238380",
+     "name": "묵은지 김치찌개",
+     "maker": "(주)오색만찬 푸드랩",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238597",
+     "name": "양념돼지갈비",
+     "maker": "태광푸드",
+     "label": "유사 표기",
+     "candidates": [
+      "M0381(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0381",
+     "hit@5": true
+    }
+   ]
+  },
+  {
+   "version": "v3",
+   "trial": 3,
+   "job": {
+    "status": "COMPLETED",
+    "start": "2026-12-23T17:59:43.78128",
+    "end": "2026-12-23T18:02:46.351301"
+   },
+   "recall_at5": 1.0,
+   "top1": 1.0,
+   "recall_at5_conf_ge_0_8": 1.0,
+   "nomatch_fp_rate": 0.0,
+   "nomatch_fp_rate_conf_ge_0_8": 0.0,
+   "trap_fp": 0,
+   "hallucinated_ids_rejected": 0,
+   "retry": 0,
+   "failed": 0,
+   "ai_match_calls": 20,
+   "avg_latency_ms": 6299,
+   "p50_latency_ms": 5934,
+   "notices": [
+    {
+     "id": "3000236316",
+     "name": "국산 무독성 식품용 투명 PVC 내압 편사호스 물호스 16mm/1M",
+     "maker": "홍일산업",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236609",
+     "name": "리얼망고바",
+     "maker": "주식회사 신광글로벌",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000236675",
+     "name": "황새치 복육",
+     "maker": "(주)정필",
+     "label": "유사 표기",
+     "candidates": [
+      "M0390(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0390",
+     "hit@5": true
+    },
+    {
+     "id": "3000236955",
+     "name": "선별 데침고사리",
+     "maker": "(주)다우에프엠피",
+     "label": "유사 표기",
+     "candidates": [
+      "M0389(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0389",
+     "hit@5": true
+    },
+    {
+     "id": "3000237147",
+     "name": "찬이네 도라지배즙",
+     "maker": "농업회사법인 과원주식회사",
+     "label": "유사 표기",
+     "candidates": [
+      "M0388(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0388",
+     "hit@5": true
+    },
+    {
+     "id": "3000237316",
+     "name": "코코아파우더",
+     "maker": "(주)선인",
+     "label": "유사 표기",
+     "candidates": [
+      "M0387(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0387",
+     "hit@5": true
+    },
+    {
+     "id": "3000237319",
+     "name": "냉동상어(청상아리)",
+     "maker": "(주)화성엔터프라이즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237440",
+     "name": "손수달임 천기담",
+     "maker": "한국양토양록축산업협동조합",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237501",
+     "name": "신선 무",
+     "maker": "엠에스무역(주)",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237614",
+     "name": "밀양아리랑막걸리",
+     "maker": "밀양주조",
+     "label": "유사 표기",
+     "candidates": [
+      "M0386(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0386",
+     "hit@5": true
+    },
+    {
+     "id": "3000237677",
+     "name": "청자골싱싱두부",
+     "maker": "강진식품",
+     "label": "유사 표기",
+     "candidates": [
+      "M0385(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0385",
+     "hit@5": true
+    },
+    {
+     "id": "3000237683",
+     "name": "두리안",
+     "maker": "스카이인터내셔날 주식회사",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000237790",
+     "name": "오스타민D",
+     "maker": "(주)비오팜",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237961",
+     "name": "째타이(che thai sau rieng)",
+     "maker": "주식회사 유미고에프앤비",
+     "label": "유사 표기",
+     "candidates": [
+      "M0383(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0383",
+     "hit@5": true
+    },
+    {
+     "id": "3000237967",
+     "name": "wine disk",
+     "maker": "비노파이 컴퍼니",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false
+    },
+    {
+     "id": "3000237997",
+     "name": "더 빼네 샤인머스캣맛",
+     "maker": "주식회사 아람",
+     "label": "유사 표기",
+     "candidates": [
+      "M0384(AI:0.85)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0384",
+     "hit@5": true
+    },
+    {
+     "id": "3000238196",
+     "name": "마루터 목장 플레인 요거트",
+     "maker": "마루터 치즈",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238270",
+     "name": "냉동 브로콜리믹스(Frozen Broccoli mix)",
+     "maker": "조이글로벌",
+     "label": "유사 표기",
+     "candidates": [
+      "M0382(AI:0.8)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0382",
+     "hit@5": true
+    },
+    {
+     "id": "3000238380",
+     "name": "묵은지 김치찌개",
+     "maker": "(주)오색만찬 푸드랩",
+     "label": "일치 없음",
+     "candidates": [],
+     "calls": [
+      "SUCCESS"
+     ],
+     "false_positive": false,
+     "trap": true
+    },
+    {
+     "id": "3000238597",
+     "name": "양념돼지갈비",
+     "maker": "태광푸드",
+     "label": "유사 표기",
+     "candidates": [
+      "M0381(AI:0.9)"
+     ],
+     "calls": [
+      "SUCCESS"
+     ],
+     "expected": "M0381",
+     "hit@5": true
+    }
+   ]
+  }
+ ]
+}

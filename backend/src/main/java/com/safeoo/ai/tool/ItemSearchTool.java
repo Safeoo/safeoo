@@ -28,9 +28,10 @@ public class ItemSearchTool {
         return hits;
     }
 
-    @Tool(name = "searchMaterials", description = "자사 원재료를 이름으로 검색한다. 공급사명을 주면 그 공급사 원재료만 찾는다. 최대 10건")
+    @Tool(name = "searchMaterials", description = "자사 원재료를 이름으로 검색한다. 공급사명을 주면 그 공급사 원재료만 찾는다. "
+            + "keyword를 비우고 공급사명만 주면 그 공급사의 원재료 목록을 돌려준다. 최대 10건")
     public List<ItemHit> searchMaterials(
-            @ToolParam(description = "원재료명 또는 핵심 명사") String keyword,
+            @ToolParam(description = "원재료명 또는 핵심 명사. 공급사 원재료 목록만 볼 때는 비운다", required = false) String keyword,
             @ToolParam(description = "공급사명(일부). 모르면 비운다", required = false) String supplierName) {
         List<ItemHit> hits = service.searchMaterials(keyword, supplierName);
         Map<String, String> args = args("keyword", keyword);

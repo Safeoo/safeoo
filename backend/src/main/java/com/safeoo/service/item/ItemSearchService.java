@@ -25,7 +25,15 @@ public class ItemSearchService {
         return search("PRODUCT", keyword, null);
     }
 
+    /**
+     * 원재료 검색. 품목명이 없고 공급사명만 있으면 그 공급사의 원재료를 나열한다:
+     * 공고 제품명과 자사 품목명의 표기가 달라 이름 검색이 0건이어도 공고 제조업체의 원재료를 볼 수 있게 한다(§10.4).
+     */
     public List<ItemHit> searchMaterials(String keyword, String supplierName) {
+        String supplier = clean(supplierName);
+        if (clean(keyword) == null && supplier != null) {
+            return itemDao.searchItems("MATERIAL", null, supplier, MAX_ITEMS);
+        }
         return search("MATERIAL", keyword, supplierName);
     }
 

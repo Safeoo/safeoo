@@ -43,8 +43,11 @@ import tools.jackson.databind.json.JsonMapper;
 class SpringAiNoticeMatcher implements NoticeMatcher {
 
     static final String PROMPT_ID = "ai-match";
-    /** {@code ai_call_log.prompt_version}(10자)에 들어가는 버전. 파일 이름은 {@code ai-match_v2}. v2: 신뢰도 기준표·근거 형식 */
-    static final String PROMPT_VERSION = "v2";
+    /**
+     * {@code ai_call_log.prompt_version}(10자)에 들어가는 버전. 파일 이름은 {@code ai-match_v3}.
+     * v2: 신뢰도 기준표·근거 형식. v3: 이름 검색이 0건이면 공급사명만으로 원재료 목록을 보고 물품으로 판단
+     */
+    static final String PROMPT_VERSION = "v3";
     static final int MAX_ATTEMPTS = 2;
 
     private final ChatClient chatClient;
