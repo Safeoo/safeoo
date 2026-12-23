@@ -126,15 +126,40 @@ class SpringAiNoticeMatcherTest {
     }
 
     @Test
-    @DisplayName("프롬프트 v2: 시스템 프롬프트에 신뢰도 기준과 근거 형식이 실리고 결과에 v2가 남는다")
-    void match_usesPromptV2() {
+    @DisplayName("프롬프트 v3: 신뢰도 기준·근거 형식·공급사 목록 재검색 규칙이 실리고 결과에 v3가 남는다")
+    void match_usesPromptV3() {
         respond(toolCall("searchProducts", "{\"keyword\":\"돼지갈비\"}"));
         respond(answer("{\"candidates\":[],\"noMatchReason\":\"자사 완제품 검색 결과가 공고 제품과 다르다\"}"));
 
         MatchResult r = matcher.match(notice, null);
 
-        assertThat(r.promptVersion()).isEqualTo("v2");
-        assertThat(REQUESTS.get(0).toString()).contains("confidence 기준", "일치:", "차이:");
+        assertThat(r.promptVersion()).isEqualTo("v3");
+        assertThat(REQUESTS.get(0).toString()).contains("confidence 기준", "일치:", "차이:", "keyword를 비우고");
+    }
+
+    @Test
+    @DisplayName("이름 검색이 0건이어도 공급사명만으로 원재료 목록을 받아, 그중 품목을 후보로 낼 수 있다")
+    void match_supplierOnlyMaterialList() {
+        // given: 공고 제조업체 태광푸드의 원재료. 이름 표기가 공고 제품명과 달라 이름 검색에는 걸리지 않는다
+        jdbc.update("INSERT INTO supplier (supplier_code, name, is_virtual) VALUES ('S900', '태광푸드', TRUE)");
+        jdbc.update("INSERT INTO item (item_code, item_type, name, unit, supplier_id) "
+                + "SELECT 'M0102', 'MATERIAL', '포크 립 마리네이드', 'KG', supplier_id FROM supplier WHERE supplier_code = 'S900'");
+        respond(toolCall("searchMaterials", "{\"keyword\":\"양념돼지갈비\",\"supplierName\":\"태광푸드\"}"));
+        respond(toolCall("searchMaterials", "{\"supplierName\":\"태광푸드\"}"));
+        respond(answer("{\"candidates\":[{\"itemCode\":\"M0102\",\"confidence\":0.9,"
+                + "\"evidence\":\"일치: 공급사 태광푸드. 차이: 표기 다름\"}],\"noMatchReason\":null}"));
+
+        // when
+        MatchResult r = matcher.match(notice, null);
+
+        // then: 두 번째 Tool 결과에 M0102가 실려 갔고, 환각으로 거부되지 않는다. 매입 이력 없이 공급사만 같으면 상한 0.7
+        assertThat(r.status()).isEqualTo(MatchResult.Status.SUCCESS);
+        assertThat(REQUESTS.get(1).toString()).doesNotContain("M0102");
+        assertThat(REQUESTS.get(2).toString()).contains("M0102", "포크 립 마리네이드");
+        assertThat(r.candidates()).singleElement().satisfies(c -> {
+            assertThat(c.itemCode()).isEqualTo("M0102");
+            assertThat(c.confidence()).isEqualByComparingTo("0.7");
+        });
     }
 
     @Test
