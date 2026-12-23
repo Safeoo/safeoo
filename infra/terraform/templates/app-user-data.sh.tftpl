@@ -30,7 +30,7 @@ INGEST_CRON=${ingest_cron}
 RECALL_CRON=-
 I0490_MODE=http
 SAFEOO_AI_ENABLED=false
-MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,metrics
+# Actuator 노출 범위(health, prometheus)는 application.yml에서만 정한다. 여기서 덮어쓰면 모니터링 EC2가 지표를 수집하지 못한다
 ENV
 
 cat > /opt/safeoo/start.sh <<'SH'

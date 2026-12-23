@@ -600,6 +600,15 @@
 - `load-data.sh`, `run-loadtest.sh`는 실제 AWS에서 아직 실행하지 않았다(가짜 명령으로 원격 스크립트 문법만 확인)
 - 앱 내부 지표(Micrometer → CloudWatch)는 백엔드 변경이라 팀 공유 후 별도 브랜치
 
+### 리뷰 반영: 지표 노출, k6 종료 코드, 적재 마무리 검증 (PR #46)
+- 지표 노출: 앱 EC2 환경 변수 `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,metrics`가 `application.yml`보다 우선해 #49의 `/actuator/prometheus`를 닫고 있었다(Prometheus 지표가 없던 때 `/actuator/metrics`로 보려고 넣은 줄). 지우고 노출 범위는 `application.yml`에서만 정한다
+- `run-loadtest.sh`: 원격이 k6 종료 코드를 출력만 하고 성공으로 끝나 실패가 호출자에게 전달되지 않았다. 원격은 결과를 S3에 올린 뒤 k6 코드로 끝내고, 로컬은 실패해도 결과를 먼저 내려받은 다음 같은 코드로 끝낸다(원격에서 바로 실패하면 `set -e`로 내려받기 전에 멈추기 때문). 나중에 Jenkins CD가 이 코드로 성공·실패를 판단한다
+- `load-data.sh finish`: 적재가 끝났는지 확인하지 않아, 적재 중에 실행하면 앱을 재시작하고 덜 적재된 상태로 스냅샷을 남길 수 있었다
+  - 재시작 전: inbox가 비었는지, 실행 중인 `transactionIngestJob`이 없는지(매분 도는 파일 확인 Job은 제외), 기록된 파일 수 ≥ 올린 CSV 수, 모두 `COMPLETED`·`COMPLETED_WITH_ERRORS`인지. 하나라도 아니면 아무것도 바꾸지 않고 실패
+  - 재시작 후: 거래 합계 = 잔량, 음수 재고 0이 아니면 실패. 성공했을 때만 스냅샷 명령 안내
+- 검증(가짜 aws와 로컬 `safeoo_load`): 원격 `finish` 스크립트를 로컬 DB에 실행해 정상(거래 1,000,001, 불일치 0, 음수 0), inbox에 CSV 남음, 올린 CSV가 기록보다 많음, 정합성 어긋남(조건을 뒤집어 시험)을 확인. `run-loadtest.sh`는 k6 코드 0·99·107과 원격 실행 실패(코드 파일 없음 → 1)가 그대로 전달됨
+- 실제 AWS 실행은 다음 apply 때 확인
+
 ## 2026-12-23 · ⑮ 로컬 Prometheus·Grafana 지표 수집과 대시보드
 
 ### 구현
