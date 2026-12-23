@@ -26,6 +26,7 @@ const candidateCodes = computed(() => new Set((candidates.value?.candidates ?? [
 const aiSummaryFailed = computed(() => WARN.has(notice.value?.aiStatus))
 const matchFailed = computed(() => ['AI_FAILED', 'MANUAL_REQUIRED'].includes(notice.value?.matchStatus))
 
+const SEVERITY_BADGE = { 높음: 'danger', 중간: 'warn', 낮음: 'ok' }
 const percent = (value) => (value == null ? '규칙 또는 수동' : `${Math.round(Number(value) * 100)}%`)
 
 async function loadCandidates() {
@@ -141,14 +142,15 @@ function backToList() {
       <template v-if="notice.lastChangedAt && notice.lastChangedAt !== notice.firstSeenAt">, 최종 변경 {{ time(notice.lastChangedAt) }}</template>
     </p>
 
-    <section class="panel" aria-labelledby="ai-summary">
-      <h2 id="ai-summary">AI 요약</h2>
+    <section class="panel ai" aria-labelledby="ai-summary">
+      <h2 id="ai-summary"><span class="ai-mark" aria-hidden="true">AI</span> 요약</h2>
       <template v-if="notice.aiSummary">
         <p class="summary">{{ notice.aiSummary.summary }}</p>
-        <p class="muted">
-          위해 유형 <strong>{{ notice.aiSummary.hazardType }}</strong>, 심각도 <strong>{{ notice.aiSummary.severityHint }}</strong>,
-          식별 정보 {{ notice.aiSummary.keyIdentifiers.productName || '—' }} / {{ notice.aiSummary.keyIdentifiers.manufacturer || '—' }}
-        </p>
+        <dl class="ai-facts">
+          <div><dt>위해 유형{{ ' ' }}</dt><dd>{{ notice.aiSummary.hazardType }}</dd></div>
+          <div><dt>심각도{{ ' ' }}</dt><dd><span class="badge severity" :class="SEVERITY_BADGE[notice.aiSummary.severityHint]">{{ notice.aiSummary.severityHint }}</span></dd></div>
+          <div><dt>식별 정보{{ ' ' }}</dt><dd>{{ notice.aiSummary.keyIdentifiers.productName || '—' }} / {{ notice.aiSummary.keyIdentifiers.manufacturer || '—' }}</dd></div>
+        </dl>
       </template>
       <p v-else-if="aiSummaryFailed" class="warning" role="status">
         요약 실패 — 원문을 참조하세요. ({{ AI_STATUS[notice.aiStatus] }}, {{ notice.aiRetry }}회 실패<template v-if="notice.lastAiError">: {{ notice.lastAiError }}</template>)
@@ -250,7 +252,13 @@ function backToList() {
 .head { margin-top: -0.5rem; }
 .panel { margin-bottom: 1.25rem; padding: 1rem 1.25rem; background: white; border: 1px solid var(--line); border-radius: 8px; }
 .panel h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
-.summary { font-size: 1.05rem; margin: 0 0 0.5rem; }
+.ai { border-color: #b9dccb; border-left: 4px solid var(--green); background: linear-gradient(90deg, #f1f9f5, #fff 60%); }
+.ai-mark { padding: .12rem .42rem; border-radius: 5px; background: var(--green); color: #fff; font-size: .82rem; }
+.summary { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.9rem; color: var(--navy-deep); }
+.ai-facts { display: flex; flex-wrap: wrap; gap: .6rem 2.2rem; margin: 0; }
+.ai-facts dt { margin-bottom: .2rem; color: var(--muted); font-size: .8rem; }
+.ai-facts dd { margin: 0; font-weight: 600; }
+.badge.severity { font-size: .85rem; }
 .fields { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 0; }
 .fields dt { color: #656d76; }
 .fields dd { margin: 0; white-space: pre-wrap; }
@@ -271,7 +279,9 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 button.link { border: none; background: none; padding: 0; color: var(--accent); }
 .register { display: flex; align-items: center; gap: 0.75rem; margin-top: 1rem; }
 .search { display: flex; gap: 0.5rem; max-width: 36rem; }
-.search select { font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: white; }
+.search input { flex: 1; }
+.search button { flex: none; }
+.search select { flex: none; width: auto; font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: white; }
 .results { list-style: none; padding: 0; margin: 0.75rem 0 0; }
 .results li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.45rem 0; border-top: 1px solid var(--line); }
 </style>
