@@ -9,6 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -121,6 +123,62 @@ class InventoryMapperTest {
         assertThat(keys(mapper.findByExpiry(filter, BASE, 30, false, 50, 0))).containsExactly("TINV-I1/L3");
         assertThat(mapper.countByExpiry(filter, BASE, 30, false)).isEqualTo(1);
         assertThat(keys(mapper.findByExpiry(filter, BASE, 30, true, 50, 0))).containsExactly("TINV-I2/L1");
+    }
+
+    @Test
+    @DisplayName("사업장 기준 그룹 수는 보이는 잔량이 있는 사업장 수이고, 잔량 0만 있는 사업장은 옵션을 켤 때만 센다")
+    void countSummary_bySite_countsSitesWithVisibleBalance() {
+        balance(site("TINV-C"), lotId("TINV-I1", "L2"), "0", LocalDateTime.of(2026, 12, 22, 7, 0));
+
+        assertThat(mapper.countSummary(new Filter(null, "TINV-I1", null, false), true)).isEqualTo(2);
+        assertThat(mapper.countSummary(new Filter(null, "TINV-I1", null, true), true)).isEqualTo(3);
+        assertThat(mapper.countSummary(new Filter("TINV-A", "TINV-I1", null, false), true)).isEqualTo(1);
+        assertThat(mapper.countSummary(new Filter("TINV-C", null, null, false), true)).isZero();
+    }
+
+    @Test
+    @DisplayName("품목 기준 그룹 수는 그 사업장에 보이는 잔량이 있는 품목 수다")
+    void countSummary_byItem_countsItemsWithVisibleBalance() {
+        assertThat(mapper.countSummary(new Filter("TINV-A", null, null, false), false)).isEqualTo(2);
+        assertThat(mapper.countSummary(new Filter("TINV-B", null, null, false), false)).isEqualTo(1);
+        assertThat(mapper.countSummary(new Filter("TINV-B", "TINV-I2", null, false), false)).isZero();
+        assertThat(mapper.countSummary(new Filter("TINV-NONE", null, null, false), false)).isZero();
+    }
+
+    @ParameterizedTest(name = "bySite={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("필터가 없어도 그룹 수는 요약 목록 전체 행 수와 같다(대시보드 카드 = 상세 건수)")
+    void countSummary_noFilter_equalsSummaryRows(boolean bySite) {
+        Filter filter = new Filter(null, null, null, false);
+
+        assertThat(mapper.countSummary(filter, bySite))
+                .isEqualTo(mapper.findSummary(filter, bySite, Integer.MAX_VALUE, 0).size());
+    }
+
+    @Test
+    @DisplayName("최신 시각은 품목·LOT·사업장 조건 범위 안의 마지막 갱신 시각이고, 필터가 없으면 전체 잔량 기준이다")
+    void findDataAsOf_filters_latestWithinScope() {
+        assertThat(mapper.findDataAsOf(new Filter(null, "TINV-I2", null, false)))
+                .isEqualTo(LocalDateTime.of(2026, 12, 22, 9, 0));
+        assertThat(mapper.findDataAsOf(new Filter("TINV-A", "TINV-I1", null, false)))
+                .isEqualTo(LocalDateTime.of(2026, 12, 22, 11, 0));
+        assertThat(mapper.findDataAsOf(new Filter("TINV-B", null, null, false)))
+                .isEqualTo(LocalDateTime.of(2026, 12, 23, 12, 0));
+        assertThat(mapper.findDataAsOf(new Filter(null, "TINV-I1", "L3", false)))
+                .isEqualTo(LocalDateTime.of(2026, 12, 22, 8, 0));
+        assertThat(mapper.findDataAsOf(new Filter(null, null, null, false)))
+                .isEqualTo(jdbc.queryForObject("""
+                        SELECT MAX(b.updated_at) FROM inventory_balance b
+                        JOIN site s ON s.site_id = b.site_id
+                        JOIN lot l ON l.lot_id = b.lot_id
+                        JOIN item i ON i.item_id = l.item_id
+                        """, LocalDateTime.class));
+    }
+
+    private long lotId(String itemCode, String lotNo) {
+        return jdbc.queryForObject(
+                "SELECT l.lot_id FROM lot l JOIN item i ON i.item_id = l.item_id WHERE i.item_code = ? AND l.lot_no = ?",
+                Long.class, itemCode, lotNo);
     }
 
     private static List<String> keys(List<LotBalance> rows) {
