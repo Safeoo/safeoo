@@ -3,6 +3,7 @@
 // 대시보드 카드에서 오면 카드의 초기 필터(firstSeenFrom·firstSeenTo, candidateStatus)가 주소로 넘어온다(§9.1).
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import CardUpdateNotice from '../components/CardUpdateNotice.vue'
 import { api } from '../api/client.js'
 import { AI_STATUS, CANDIDATE_STATUS, MATCH_STATUS, WARN, date, time } from '../notice/labels.js'
 
@@ -18,15 +19,6 @@ const number = new Intl.NumberFormat('ko-KR')
 const text = (value) => (typeof value === 'string' ? value.trim() : '')
 const firstSeen = computed(() => ({ from: text(route.query.firstSeenFrom), to: text(route.query.firstSeenTo) }))
 const pageCount = computed(() => Math.max(1, Math.ceil(result.value.total / result.value.size)))
-
-/** 카드에서 왔고 목록 기준 시각이 더 최신인데 건수가 다르면 안내한다(§9.1) */
-const cardChange = computed(() => {
-  const count = Number(text(route.query.cardCount))
-  const asOf = text(route.query.cardAsOf)
-  if (!result.value || !text(route.query.cardCount) || !Number.isInteger(count) || !asOf || !result.value.dataAsOf) return null
-  if (new Date(result.value.dataAsOf) <= new Date(asOf) || result.value.total === count) return null
-  return { card: count, now: result.value.total }
-})
 
 function search(overrides = {}) {
   const next = { ...filters, ...overrides }
@@ -112,9 +104,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
     <template v-else-if="result">
       <div class="notice-meta" aria-live="polite">
         <strong>전체 {{ number.format(result.total) }}건</strong>
-        <span v-if="cardChange" class="update-note" role="status">
-          데이터가 갱신되어 카드 {{ number.format(cardChange.card) }}건 → 현재 {{ number.format(cardChange.now) }}건
-        </span>
+        <CardUpdateNotice :result="result" />
         <span class="muted">원천 기준 시각
           <time v-if="result.dataAsOf" :datetime="result.dataAsOf">{{ time(result.dataAsOf) }} (KST)</time>
           <span v-else>없음</span>
@@ -171,7 +161,6 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
 .chip { display: inline-flex; align-items: center; gap: 0.6rem; margin: 0 0 1rem; padding: 0.35rem 0.6rem; border-radius: 6px; background: #eaf1fb; }
 .chip button { padding: 0.15rem 0.5rem; font-size: 0.85rem; }
 .notice-meta { justify-content: space-between; margin-bottom: 0.75rem; }
-.update-note { padding: 0.2rem 0.5rem; border-radius: 4px; color: #794700; background: #fff4df; }
 .notice-table { overflow-x: auto; background: white; border: 1px solid var(--line); border-radius: 8px; }
 table { width: 100%; border-collapse: collapse; white-space: nowrap; }
 th, td { text-align: left; padding: 0.6rem 0.9rem; }

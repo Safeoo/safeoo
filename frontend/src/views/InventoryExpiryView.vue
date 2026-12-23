@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import CardUpdateNotice from '../components/CardUpdateNotice.vue'
 import { api } from '../api/client.js'
 
 const route = useRoute()
@@ -115,6 +116,7 @@ for (const section of sections) {
     <template v-else-if="section.result">
       <div class="expiry-meta" aria-live="polite">
         <strong>{{ section.title }} {{ number.format(section.result.total) }}건</strong>
+        <CardUpdateNotice v-if="section.status === 'EXPIRING'" :result="section.result" />
         <span class="muted">원천 기준 시각
           <time v-if="section.result.dataAsOf" :datetime="section.result.dataAsOf">
             {{ dateTime.format(new Date(section.result.dataAsOf)) }} (KST)

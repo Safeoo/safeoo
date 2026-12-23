@@ -19,13 +19,13 @@ const placeholders = computed(() => dashboardCards(session.user?.role))
 /** 응답 카드에 화면 정보(제목·이동 경로)를 붙인다. 화면에 없는 카드는 보이지 않는다 */
 const cards = computed(() => {
   const known = new Map(placeholders.value.map((c) => [c.key, c]))
-  return (result.value?.cards ?? []).filter((c) => known.has(c.key)).map((c) => ({ ...c, ...known.get(c.key), link: link(known.get(c.key).to, c.filter) }))
+  return (result.value?.cards ?? []).filter((c) => known.has(c.key)).map((c) => ({ ...c, ...known.get(c.key), link: link(known.get(c.key).to, c) }))
 })
 
 /** 카드의 초기 필터를 연결 목록의 쿼리로 넘긴다(§9.1, §10.1) */
-function link(to, filter) {
+function link(to, card) {
   const [path, search = ''] = to.split('?')
-  return { path, query: { ...Object.fromEntries(new URLSearchParams(search)), ...(filter ?? {}) } }
+  return { path, query: { ...Object.fromEntries(new URLSearchParams(search)), ...card.filter, cardCount: String(card.count), cardAsOf: card.dataAsOf ?? null } }
 }
 
 async function load() {

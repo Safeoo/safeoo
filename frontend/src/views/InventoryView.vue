@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import CardUpdateNotice from '../components/CardUpdateNotice.vue'
 import { api } from '../api/client.js'
 
 const route = useRoute()
@@ -44,7 +45,7 @@ function showLots(code) {
   const field = mode.value === 'site' ? 'siteCode' : 'itemCode'
   return router.push({
     path: '/inventory',
-    query: { ...route.query, groupBy: 'lot', [field]: code, lotNo: undefined, page: undefined },
+    query: { ...route.query, groupBy: 'lot', [field]: code, lotNo: undefined, page: undefined, cardCount: undefined, cardAsOf: undefined },
   })
 }
 
@@ -114,6 +115,7 @@ watch([() => route.fullPath, retry], async (_, __, onCleanup) => {
     <template v-else-if="result">
       <div class="inventory-meta" aria-live="polite">
         <strong>전체 {{ quantity.format(result.total) }}건</strong>
+        <CardUpdateNotice :result="result" />
         <span class="muted">원천 기준 시각
           <time v-if="result.dataAsOf" :datetime="result.dataAsOf">{{ timestamp.format(new Date(result.dataAsOf)) }} (KST)</time>
           <span v-else>없음</span>
