@@ -508,6 +508,34 @@
 - ⑪(`feat/chansol-ingest-recovery`)이 merge되면 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED)은 DUPLICATE_FILE로 옮기지 않는다. 그때 `RejectionAction.duplicate`의 해당 분기는 쓰이지 않게 되니 함께 정리한다
 - 테스트가 로컬 Docker DB의 업무 테이블을 비운다(`IngestTestDb`). 시연 데이터가 있을 때는 `DB_NAME=safeoo_test`로 돌린다. AGENTS.md §7에 적을지는 팀과 정한다
 
+## 2026-12-22 · ⑮ 부하 테스트 계획과 AWS 인프라 설계
+
+### 구현
+- `docs/infra/LOADTEST_PLAN.md`: 부하 테스트 목적·설정·시나리오·지표·판단 기준·재측정 조건·해석 시 한계
+- `docs/infra/ARCHITECTURE.md`: AWS 배포·부하 테스트 인프라(사양, 네트워크, 비밀값, 모니터링, 비용, 생략한 것, 구조 개선 후보)
+- `docs/infra/diagrams/`: draw.io 구성도 두 장(설명용, 제출용). AWS 공식 아이콘, PNG 포함
+
+### 결정과 이유
+- 부하 방식: VU 기반(`ramping-vus`) + think time 1초. 사람이 화면에서 조회하는 서비스라 "응답을 보고 다음 행동"에 가깝다. 병목 신호는 VU가 늘어도 TPS가 오르지 않는 정체 지점. 10분 연속 증가 + 2분 유지. 처음엔 요청률 기반(`ramping-arrival-rate`)으로 썼다가 바꿨다
+- 로컬은 스크립트 검증만 하고, 기준값·개선·재측정은 AWS에서 같은 조건으로 한다(로컬 DB와 RDS는 CPU가 달라 비교 불가)
+- 목표: 30 TPS(TPS = 초당 정상 처리 건수), 평균 ≤ 200ms, p95 ≤ 1초(NFR-PERF-03). 200ms는 Little 법칙(30 × 0.2 = 처리 중 요청 6개)과 p95 1초 대비 여유로 잡았다. 커넥션 풀 사용률로 해석하지 않는다
+- 사양: 앱 c6i.large, RDS db.m7g.large, 부하 발생기 c6i.large. 측정 대상과 발생기 모두 비버스트형(CPU 크레딧 변수 제거). 테스트할 때만 apply, 끝나면 destroy. 30시간 약 $13.80(추정)
+- 프론트: S3 + CloudFront. 한 도메인 아래 `/api/*`는 Internal ALB(VPC origin, 캐시 안 함, 쿠키·헤더 전달), 나머지는 S3(OAC). 세션 쿠키 + CSRF 쿠키 방식이라 같은 출처를 유지해야 코드 변경이 없다
+- SPA 경로: 라우터가 history 모드라 CloudFront Function으로 처리. 배포 전체에 걸리는 "오류 응답 → index.html"은 API 403·404까지 HTML로 바꾸므로 쓰지 않는다
+- k6도 CloudFront를 거친다(실사용 경로). 보조로 ALB 직접 측정을 한 번씩 해 CloudFront 구간을 분리한다
+- 세션: 수평 확장 실험은 ALB 스티키 세션으로 충분하다(서버에 묶인 상태는 로그인 세션뿐, CSRF는 쿠키). Redis 세션은 Auto Scaling·무중단 배포·장애 전환이 목표가 되면 검토하는 후보로 남겼다
+- 배치 중복: `IngestLock`(PostgreSQL advisory lock)과 `safeoo.ingest.cron=-`로 이미 막혀 있다. 확장 시 배치는 1번 EC2에서만(적재 파일이 로컬 폴더)
+- 비밀값은 Terraform state 밖에: RDS 마스터는 RDS 관리(Secrets Manager), 앱 계정은 CLI로 Parameter Store에 생성
+
+### 검증
+- 구성도는 draw.io CLI로 PNG를 내보내 겹침을 확인하고 고쳤다
+- 외부 리뷰 피드백을 항목별로 검토해 반영(k6 쿠키 유지, 발생기 사양, 보조 측정, 지표 확대, 해석 한계)하고, 이미 해결된 것(배치 중복, 앱 전용 계정)과 범위 밖(운영 이중화, WAF)을 구분했다
+
+### 미해결
+- 명세와 다른 점: 클라우드 배포(§1 제외 범위), AWS에서 프론트 분리(§11 배포 단위). 명세 반영은 별도 PR로 제안
+- 앱 내부 지표(Hikari·Tomcat·GC)를 CloudWatch로 보내려면 백엔드에 Micrometer 의존성 추가가 필요하다. 팀 공유 후 별도 브랜치
+- RDS PostgreSQL 18 지원 여부, Terraform의 CloudFront VPC origin 지원 버전 확인 필요
+
 ## 2026-12-23 · ⑮ 로컬 Prometheus·Grafana 지표 수집과 대시보드
 
 ### 구현
