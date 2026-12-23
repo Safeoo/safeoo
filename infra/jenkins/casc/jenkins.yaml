@@ -1,9 +1,29 @@
 # Jenkins 설정(Configuration as Code). ${...} 비밀값은 /run/secrets/<이름> 파일에서 읽는다.
 jenkins:
   systemMessage: "Safeoo 로컬 CI. dev와 PR을 2분마다 확인해 백엔드·프론트 테스트와 빌드를 돌린다."
-  # 테스트가 CI 전용 DB(safeoo_ci)를 비우므로 빌드는 한 번에 하나만
-  numExecutors: 1
-  mode: NORMAL
+  # 컨트롤러는 빌드하지 않는다. 빌드는 비밀값이 없는 빌드 에이전트에서만 돈다
+  numExecutors: 0
+  mode: EXCLUSIVE
+  nodes:
+    - permanent:
+        name: build-agent
+        labelString: build
+        # 테스트가 CI DB를 비우므로 빌드는 한 번에 하나만
+        numExecutors: 1
+        mode: EXCLUSIVE
+        remoteFS: /home/jenkins/agent
+        launcher:
+          ssh:
+            host: agent
+            port: 22
+            credentialsId: agent-ssh-key
+            javaPath: /opt/java/openjdk/bin/java
+            launchTimeoutSeconds: 60
+            maxNumRetries: 10
+            retryWaitTime: 15
+            # 같은 Docker 내부 네트워크의 컨테이너라 호스트 키를 확인하지 않는다(컨테이너를 새로 만들 때마다 키가 바뀜)
+            sshHostKeyVerificationStrategy: nonVerifyingKeyVerificationStrategy
+        retentionStrategy: always
   securityRealm:
     local:
       allowsSignup: false
@@ -26,9 +46,17 @@ credentials:
               password: "${GITHUB_TOKEN}"
           - string:
               scope: GLOBAL
-              id: safeoo-db-password
-              description: "로컬 PostgreSQL 앱 계정(CI 전용 DB safeoo_ci)"
-              secret: "${DB_PASSWORD}"
+              id: ci-db-password
+              description: "CI 전용 DB(ci-db 컨테이너)의 테스트 계정 safeoo_ci"
+              secret: "${CI_DB_PASSWORD}"
+          - basicSSHUserPrivateKey:
+              scope: SYSTEM
+              id: agent-ssh-key
+              description: "빌드 에이전트 SSH 접속(컨트롤러 전용, 빌드에서 쓸 수 없음)"
+              username: jenkins
+              privateKeySource:
+                directEntry:
+                  privateKey: "${AGENT_SSH_KEY}"
 
 unclassified:
   location:

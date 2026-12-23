@@ -1,15 +1,6 @@
-# 로컬 CI용 Jenkins. 백엔드 빌드는 JDK 17(Gradle 툴체인), 프론트는 Node 22가 필요하다.
-# Jenkins 자체는 이미지 기본 JDK로 돌고, 빌드는 Jenkinsfile에서 JAVA_HOME=/opt/jdk17을 쓴다.
+# 로컬 CI 컨트롤러. 화면·GitHub 확인·PR 체크 표시만 하고 빌드는 하지 않는다(실행기 0개).
+# 빌드 도구(JDK 17, Node 22)는 빌드 에이전트(Dockerfile.agent)에만 있다.
 FROM jenkins/jenkins:lts-jdk21
-
-USER root
-COPY --from=eclipse-temurin:17-jdk /opt/java/openjdk /opt/jdk17
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
- && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
- && apt-get install -y --no-install-recommends nodejs \
- && rm -rf /var/lib/apt/lists/*
-USER jenkins
 
 COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt

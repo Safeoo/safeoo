@@ -1,7 +1,7 @@
 // Safeoo CI: 백엔드 테스트 → 프론트 테스트 → 빌드(프론트를 jar에 포함).
-// 백엔드 테스트는 실제 PostgreSQL을 쓴다(H2 금지). 로컬 Docker DB의 CI 전용 DB(safeoo_ci)에 붙는다.
+// 빌드 에이전트(label: build)에서만 돈다. 백엔드 테스트는 실제 PostgreSQL(H2 금지)인 CI 전용 DB 컨테이너(ci-db)를 쓴다.
 pipeline {
-    agent any
+    agent { label 'build' }
 
     options {
         disableConcurrentBuilds()
@@ -13,19 +13,22 @@ pipeline {
     environment {
         // Gradle 툴체인이 JDK 17을 요구한다
         JAVA_HOME = '/opt/jdk17'
-        DB_HOST = 'host.docker.internal'
-        DB_PORT = '5432'
-        DB_NAME = 'safeoo_ci'
-        DB_USERNAME = 'safeoo_app'
-        DB_PASSWORD = credentials('safeoo-db-password')
         // AI 설정은 건드리지 않는다. 테스트는 기본값(AI 구현)을 전제로 가짜 서버를 쓰고 외부 API를 부르지 않는다
-        // 빌드마다 내려받지 않게 Jenkins 홈에 캐시
-        GRADLE_USER_HOME = "${JENKINS_HOME}/caches/gradle"
-        npm_config_cache = "${JENKINS_HOME}/caches/npm"
+        // 빌드마다 내려받지 않게 에이전트 캐시 볼륨에 둔다
+        GRADLE_USER_HOME = '/home/jenkins/caches/gradle'
+        npm_config_cache = '/home/jenkins/caches/npm'
     }
 
     stages {
         stage('백엔드 테스트') {
+            // DB 접속 정보는 이 단계에서만 넘긴다
+            environment {
+                DB_HOST = 'ci-db'
+                DB_PORT = '5432'
+                DB_NAME = 'safeoo_ci'
+                DB_USERNAME = 'safeoo_ci'
+                DB_PASSWORD = credentials('ci-db-password')
+            }
             steps {
                 dir('backend') {
                     sh 'chmod +x gradlew && ./gradlew --no-daemon test'

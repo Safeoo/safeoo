@@ -1,36 +1,102 @@
-# 로컬 CI(Jenkins). 127.0.0.1:8081에만 연다(앱 8080과 겹치지 않게).
-# 비밀값은 Docker secrets로만 넘긴다(/run/secrets). 컨테이너 환경 변수에는 넣지 않아 빌드에서 보이지 않는다.
-#   DB_PASSWORD: 루트 .env, GITHUB_USER·GITHUB_TOKEN·JENKINS_ADMIN_PASSWORD: infra/jenkins/.env(Git 제외)
-# 실행(infra/jenkins에서): docker compose --env-file ../../.env --env-file .env up -d --build
+# 로컬 CI(Jenkins). 컨트롤러·빌드 에이전트·CI 전용 DB 세 컨테이너. 개발 DB(루트 docker-compose)와 연결하지 않는다.
+#   jenkins: 화면(127.0.0.1:8081), GitHub 확인, PR 체크 표시. 실행기 0개라 빌드를 하지 않는다
+#   agent:   빌드만 한다. 비밀값이 없고, 백엔드 테스트 단계에서만 CI DB 비밀번호를 받는다
+#   ci-db:   테스트 전용 PostgreSQL. 내부 네트워크에만 있어 PC 포트로 열리지 않는다. 메모리(tmpfs)라 내리면 비워진다
+# 비밀값: GITHUB_USER·GITHUB_TOKEN·JENKINS_ADMIN_PASSWORD는 .env, 나머지는 secrets/(init-secrets.sh가 만듦). 둘 다 Git 제외
+# 실행(infra/jenkins에서): ./init-secrets.sh 후 docker compose up -d --build
 name: safeoo-jenkins
 
 services:
   jenkins:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     environment:
       CASC_JENKINS_CONFIG: /var/jenkins_config/jenkins.yaml
       JAVA_OPTS: -Djenkins.install.runSetupWizard=false
       GITHUB_USER: ${GITHUB_USER:?infra/jenkins/.env에 GITHUB_USER를 채우세요}
+    # 컨테이너 환경 변수가 아니라 /run/secrets 파일로만 넘긴다. Jenkins 설정(JCasC)이 읽어 자격 증명으로 등록한다
     secrets:
-      - DB_PASSWORD
       - GITHUB_TOKEN
       - JENKINS_ADMIN_PASSWORD
+      - CI_DB_PASSWORD
+      - AGENT_SSH_KEY
     volumes:
       - ./casc:/var/jenkins_config:ro
       - jenkins-home:/var/jenkins_home
-    extra_hosts:
-      - host.docker.internal:host-gateway
     ports:
       - 127.0.0.1:8081:8080
+    networks:
+      - ci
+    depends_on:
+      - agent
     restart: unless-stopped
 
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    # 공개 키만 받는다(컨트롤러의 SSH 접속 허용용). 이미지가 컨테이너 환경 변수를 SSH 세션에도 넘기므로 비밀값을 두지 않는다
+    entrypoint: ["sh", "-c", "export JENKINS_AGENT_SSH_PUBKEY=\"$$(cat /run/agent_ssh_key.pub)\"; exec setup-sshd"]
+    volumes:
+      - ./secrets/agent_ssh_key.pub:/run/agent_ssh_key.pub:ro
+      - agent-work:/home/jenkins/agent
+      # Gradle·npm 캐시. 두 번째 빌드부터 빨라진다
+      - agent-cache:/home/jenkins/caches
+    networks:
+      - ci
+      - ci-db
+    depends_on:
+      ci-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ci-db:
+    image: postgres:18
+    environment:
+      # 관리자 계정은 초기화에만 쓴다. 테스트는 init 스크립트가 만드는 CI 전용 계정(safeoo_ci)을 쓴다
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/CI_DB_ADMIN_PASSWORD
+      POSTGRES_DB: safeoo_ci
+      CI_DB_USER: safeoo_ci
+      TZ: Asia/Seoul
+      PGTZ: Asia/Seoul
+    command: ["postgres", "-c", "timezone=Asia/Seoul"]
+    secrets:
+      - CI_DB_ADMIN_PASSWORD
+      - CI_DB_PASSWORD
+    volumes:
+      - ./ci-db-init:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d safeoo_ci"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - ci-db
+    restart: unless-stopped
+
+networks:
+  ci: {}
+  # 에이전트와 CI DB만 붙는다. 외부(인터넷·PC)와 연결되지 않는다
+  ci-db:
+    internal: true
+
 secrets:
-  DB_PASSWORD:
-    environment: DB_PASSWORD
   GITHUB_TOKEN:
     environment: GITHUB_TOKEN
   JENKINS_ADMIN_PASSWORD:
     environment: JENKINS_ADMIN_PASSWORD
+  CI_DB_PASSWORD:
+    file: ./secrets/ci_db_password
+  CI_DB_ADMIN_PASSWORD:
+    file: ./secrets/ci_db_admin_password
+  AGENT_SSH_KEY:
+    file: ./secrets/agent_ssh_key
 
 volumes:
   jenkins-home:
+  agent-work:
+  agent-cache:
