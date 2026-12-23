@@ -507,3 +507,27 @@
 ### 미해결
 - ⑪(`feat/chansol-ingest-recovery`)이 merge되면 적재를 기다리는 파일(RECEIVED·PROCESSING·FAILED)은 DUPLICATE_FILE로 옮기지 않는다. 그때 `RejectionAction.duplicate`의 해당 분기는 쓰이지 않게 되니 함께 정리한다
 - 테스트가 로컬 Docker DB의 업무 테이블을 비운다(`IngestTestDb`). 시연 데이터가 있을 때는 `DB_NAME=safeoo_test`로 돌린다. AGENTS.md §7에 적을지는 팀과 정한다
+
+## 2026-12-23 · ⑮ 로컬 Prometheus·Grafana 지표 수집과 대시보드
+
+### 구현
+- `infra/monitoring/`: Prometheus(5초 수집)·Grafana를 Docker로 구성. 루트 `docker-compose.yml`(공통 환경)과 분리, 127.0.0.1에만 열고 로컬 전용으로 로그인 없음
+- 대시보드 2개: "Safeoo 앱 성능"(Prometheus: TPS·평균·p95·오류율, API별, Hikari, Tomcat, JVM, 배치), "Safeoo 인프라 (CloudWatch)"(CloudFront·ALB·앱 EC2·RDS·부하 발생기)
+- CloudWatch 데이터 소스는 AWS SDK 기본 자격 증명(EC2는 IAM 역할, 로컬은 `docker-compose.aws.yml`로 `~/.aws` 읽기 전용 연결)
+
+### 결정
+- 역할 분담(예원): 앱이 지표를 내보내는 설정(Prometheus 레지스트리, `/actuator/prometheus` 노출, 응답 시간 히스토그램, Tomcat MBean)은 예원, 수집·화면·AWS 구성은 윤수. 접점은 `/actuator/prometheus` 하나
+- 기준값 측정 전에 지표 수집을 갖춘다. 개선 전후를 같은 도구로 비교하기 위해
+- TPS·응답 시간은 `/api/auth/**`를 빼고 계산(k6 `kind:query`와 같은 기준). 5xx가 없을 때 오류율이 비지 않게 `or vector(0)`
+- (PR #45 리뷰 반영) 성공·실패 기준을 k6와 통일: 성공 2xx·3xx, 실패 4xx·5xx(`outcome` 라벨), 평균·p95는 성공 응답만. 처음에는 5xx만 실패로 세어 401 같은 4xx가 TPS에 들어가고 지연이 낮게 보일 수 있었다
+- (PR #45 리뷰 반영) p95 기준이 배치 여부로 다르므로(1초/2초) 배치 상태 카드, "p95 ÷ 적용 기준" 판정, 1초·2초 기준선, 배치 구간 음영을 추가
+
+### 검증
+- 앱 쪽 설정을 로컬에서만 임시 적용(커밋 안 함) 후 k6 `load.js`(VU 20, 3분): 수집 대상 up, 배치 패널을 뺀 19개 패널 값 표시를 캡처로 확인
+- CloudWatch: 데이터 소스 상태 OK, 변수 조회·패널 쿼리 형식 확인. 값 확인은 AWS 배포 때
+- 최신 dev 백엔드 테스트 422개 통과(`DB_NAME=safeoo_test`)
+
+### 미해결
+- 예원 PR(지표 내보내기) merge 전에는 dev 앱에서 수집 대상이 down
+- (해결) 배치 지표 이름은 실제로 `spring_batch_job_active_seconds_count`였다. 추정한 이름이 틀려서, 테스트 DB에 적재를 돌려 확인하고 고쳤다
+- AWS 모니터링 EC2와 배포 스크립트는 `feat/yunsu-aws-deploy`에서 추가
