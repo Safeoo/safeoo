@@ -18,7 +18,7 @@ pipeline {
         DB_NAME = 'safeoo_ci'
         DB_USERNAME = 'safeoo_app'
         DB_PASSWORD = credentials('safeoo-db-password')
-        SAFEOO_AI_ENABLED = 'false'
+        // AI 설정은 건드리지 않는다. 테스트는 기본값(AI 구현)을 전제로 가짜 서버를 쓰고 외부 API를 부르지 않는다
         // 빌드마다 내려받지 않게 Jenkins 홈에 캐시
         GRADLE_USER_HOME = "${JENKINS_HOME}/caches/gradle"
         npm_config_cache = "${JENKINS_HOME}/caches/npm"

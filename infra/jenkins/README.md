@@ -51,7 +51,7 @@ docker compose --env-file ../../.env --env-file .env up -d --build
 
 - 빌드는 한 번에 하나만 돈다(테스트가 같은 DB를 비우므로).
 - Gradle·npm 캐시는 Jenkins 홈(볼륨)에 둬서 두 번째 빌드부터 빨라진다.
-- AI는 끈다(`SAFEOO_AI_ENABLED=false`). 테스트는 외부 API를 부르지 않는다.
+- AI 설정(`SAFEOO_AI_ENABLED` 등)은 넘기지 않는다. 테스트는 기본값(AI 구현)을 전제로 가짜 서버를 쓰고 외부 API를 부르지 않는다. 끄면 AI 테스트 18개가 실패한다.
 
 ## 대상 브랜치
 
