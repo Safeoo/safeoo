@@ -1,6 +1,8 @@
 <script setup>
 // SCR-10 운영 (F07-02). Job 이력 → 파일 상태 → 오류 행으로 좁혀 본다(§9.4).
 // 탭·필터·페이지는 주소에 두어 뒤로 가기와 새로고침에도 그대로 남는다.
+// 모니터링 탭은 Grafana 앱 대시보드를 그대로 보여준다(API 조회 없음). /grafana/는 개발 때 Vite가,
+// AWS에서는 CloudFront → ALB가 Grafana로 넘긴다. AWS Grafana는 익명 접근을 막아 두어 처음 한 번 Grafana 로그인이 필요하다.
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client.js'
@@ -9,7 +11,11 @@ const TABS = {
   jobs: { label: 'Job 이력', endpoint: '/api/ops/jobs', filters: ['name'], empty: '실행 이력이 없습니다.' },
   files: { label: '파일 상태', endpoint: '/api/ops/files', filters: ['status', 'jobExecutionId'], empty: '조건에 맞는 파일이 없습니다.' },
   errors: { label: '오류 행', endpoint: '/api/ops/errors', filters: ['fileId', 'status'], empty: '조건에 맞는 오류 행이 없습니다.' },
+  monitoring: { label: '모니터링' },
 }
+// kiosk: Grafana 메뉴를 숨긴다. 시간 범위·서버 선택은 대시보드 안에서 바꾼다
+const GRAFANA_DASHBOARD = '/grafana/d/safeoo-app/?orgId=1&from=now-30m&to=now&refresh=5s'
+const GRAFANA_EMBED = `${GRAFANA_DASHBOARD}&kiosk&theme=light`
 const JOB_NAMES = { fileScanJob: '파일 스캔', transactionIngestJob: '거래 적재', recallNoticeJob: '회수 공고 수집' }
 const JOB_STATUS = {
   STARTING: '시작 중', STARTED: '실행 중', STOPPING: '중지 중', STOPPED: '중지됨',
@@ -33,6 +39,7 @@ const detail = ref(null)
 const detailError = ref('')
 
 const tab = computed(() => (typeof route.query.tab === 'string' && Object.hasOwn(TABS, route.query.tab) ? route.query.tab : 'jobs'))
+const isMonitoring = computed(() => tab.value === 'monitoring')
 const statusOptions = computed(() => (tab.value === 'files' ? FILE_STATUS : ERROR_STATUS))
 const pageCount = computed(() => Math.max(1, Math.ceil(result.value.total / result.value.size)))
 
@@ -92,6 +99,10 @@ async function toggleDetail(executionId) {
 
 watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
   if (route.path !== '/ops') return
+  if (isMonitoring.value) {
+    result.value = null
+    return
+  }
   const { endpoint, filters: fields } = TABS[tab.value]
   const page = Number(text(route.query.page))
   const params = new URLSearchParams({ page: String(Number.isInteger(page) && page > 0 ? page : 0), size: '50' })
@@ -127,7 +138,16 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
     </button>
   </nav>
 
-  <form class="ops-bar" @submit.prevent="search()">
+  <section v-if="isMonitoring" aria-label="모니터링">
+    <div class="ops-bar ops-meta">
+      <span><strong>Grafana · Safeoo 앱 성능</strong> <span class="muted">5초마다 갱신, 시간 범위는 대시보드 안에서 바꿉니다</span></span>
+      <a :href="GRAFANA_DASHBOARD" target="_blank" rel="noopener">새 창에서 열기 ↗</a>
+    </div>
+    <iframe class="grafana" :src="GRAFANA_EMBED" title="Grafana Safeoo 앱 성능 대시보드" />
+    <p class="muted">처음 열 때 Grafana 로그인 화면이 나오면 모니터링 읽기 전용 계정으로 로그인합니다. 서버·DB 지표는 새 창에서 "Safeoo 인프라" 대시보드를 엽니다.</p>
+  </section>
+
+  <form v-else class="ops-bar" @submit.prevent="search()">
     <label v-if="tab === 'jobs'">Job
       <select v-model="filters.name" @change="search()">
         <option value="">전체</option>
@@ -147,7 +167,7 @@ watch([() => route.fullPath, reload], async (_, __, onCleanup) => {
     <button type="button" :disabled="loading" @click="reload++">새로고침</button>
   </form>
 
-  <section :aria-label="TABS[tab].label" :aria-busy="loading">
+  <section v-if="!isMonitoring" :aria-label="TABS[tab].label" :aria-busy="loading">
     <p v-if="loading" role="status">조회하고 있습니다.</p>
     <p v-else-if="error" class="error" role="alert">{{ error }}</p>
     <template v-else-if="result">
@@ -263,5 +283,6 @@ th { background: #f0f3f7; }
 tbody tr { border-top: 1px solid var(--line); }
 .long { white-space: normal; min-width: 14rem; max-width: 32rem; overflow-wrap: anywhere; }
 .link { padding: 0; border: 0; background: none; color: var(--accent); }
+.grafana { display: block; width: 100%; height: 75vh; min-height: 32rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
 .steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.4rem; }
 </style>

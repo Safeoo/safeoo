@@ -15,12 +15,15 @@ AWS에서는 같은 구성을 모니터링 EC2에 올린다(배포 브랜치 `in
 | `grafana/dashboards/safeoo-infra.json` | 대시보드 "Safeoo 인프라 (CloudWatch)" |
 
 Grafana는 로그인 없이 쓰는 **로컬 전용** 설정이다(127.0.0.1에만 열림). 외부에 열 때는 이 설정을 그대로 쓰지 않는다.
+AWS 모니터링 EC2는 `docker-compose.ec2.yml`을 덧붙여 익명 접근을 끄고 로그인을 켠다(`infra/scripts/deploy-monitoring.sh`).
+
+Grafana는 `/grafana/` 하위 경로로 서빙한다. 운영 화면 > 모니터링 탭(시스템 관리자)이 같은 경로로 대시보드를 화면 안에 넣는다. 개발 때는 Vite(`npm run dev`)가 `/grafana`를 이 Grafana로 넘긴다.
 
 ## 실행
 
 1. 앱을 띄운다: `backend/`에서 `./gradlew bootRun`
 2. `infra/monitoring/`에서 `docker compose up -d`
-3. http://localhost:3000 → 대시보드 "Safeoo 앱 성능"
+3. http://localhost:3000/grafana/ → 대시보드 "Safeoo 앱 성능" (화면에서는 http://localhost:5173 → 운영 → 모니터링)
 4. 부하를 넣는다: `loadtest/README.md`
 
 끄기: `docker compose down` (수집 데이터까지 지우려면 `down -v`)

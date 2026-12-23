@@ -6,7 +6,7 @@ pipeline {
 
     parameters {
         string(name: 'BRANCH', defaultValue: 'dev', description: '배포할 브랜치. 평소에는 dev. merge 전 확인할 때만 작업 브랜치')
-        choice(name: 'TARGET', choices: ['both', 'backend', 'frontend'], description: '배포 대상: both(백엔드+프론트), backend, frontend')
+        choice(name: 'TARGET', choices: ['both', 'backend', 'frontend', 'monitoring'], description: '배포 대상: both(백엔드+프론트), backend, frontend, monitoring(Prometheus·Grafana)')
         booleanParam(name: 'RUN_TESTS', defaultValue: true, description: '배포 전에 백엔드·프론트 테스트를 돌린다(끄면 빌드만)')
     }
 
@@ -26,7 +26,7 @@ pipeline {
 
     stages {
         stage('백엔드 테스트') {
-            when { expression { params.RUN_TESTS && params.TARGET != 'frontend' } }
+            when { expression { params.RUN_TESTS && params.TARGET in ['both', 'backend'] } }
             environment {
                 DB_HOST = 'ci-db'
                 DB_PORT = '5432'
@@ -47,7 +47,7 @@ pipeline {
         }
 
         stage('프론트 준비') {
-            when { expression { params.TARGET != 'backend' || params.RUN_TESTS } }
+            when { expression { params.TARGET in ['both', 'frontend'] || (params.TARGET == 'backend' && params.RUN_TESTS) } }
             steps {
                 dir('frontend') {
                     sh 'npm ci --no-audit --no-fund'
@@ -61,7 +61,7 @@ pipeline {
         }
 
         stage('백엔드 빌드') {
-            when { expression { params.TARGET != 'frontend' } }
+            when { expression { params.TARGET in ['both', 'backend'] } }
             steps {
                 // 프론트는 S3·CloudFront가 서빙하므로 jar에 넣지 않는다(로컬 deploy-backend.sh와 같음)
                 dir('backend') {
@@ -84,11 +84,15 @@ pipeline {
                         aws sts get-caller-identity --query Account --output text > /dev/null
                     '''
                     script {
-                        if (params.TARGET != 'frontend') {
+                        if (params.TARGET in ['both', 'backend']) {
                             sh 'bash infra/scripts/deploy-backend.sh --skip-build'
                         }
-                        if (params.TARGET != 'backend') {
+                        if (params.TARGET in ['both', 'frontend']) {
                             sh 'bash infra/scripts/deploy-frontend.sh'
+                        }
+                        // 모니터링은 빌드 없이 infra/monitoring 구성을 올리고 Grafana 로그인·viewer 계정을 맞춘다
+                        if (params.TARGET == 'monitoring') {
+                            sh 'bash infra/scripts/deploy-monitoring.sh'
                         }
                     }
                 }
@@ -98,14 +102,15 @@ pipeline {
         stage('확인') {
             steps {
                 withCredentials([file(credentialsId: 'aws-tf-outputs', variable: 'TF_OUTPUTS_FILE')]) {
-                    // CloudFront 경유로 화면(200)과 API(로그인 없이 401 JSON)를 확인한다
+                    // CloudFront 경유로 화면(200), API(로그인 없이 401 JSON), Grafana(200)를 확인한다
                     sh '''
                         set -eu
                         URL="$(jq -r '.cloudfront_url.value' "$TF_OUTPUTS_FILE")"
                         page="$(curl -s -o /dev/null -w '%{http_code}' "$URL/")"
                         api="$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/inventory")"
-                        echo "화면 $page, API(인증 없음) $api: $URL"
-                        [ "$page" = "200" ] && [ "$api" = "401" ]
+                        grafana="$(curl -s -o /dev/null -w '%{http_code}' "$URL/grafana/api/health")"
+                        echo "화면 $page, API(인증 없음) $api, Grafana $grafana: $URL"
+                        [ "$page" = "200" ] && [ "$api" = "401" ] && [ "$grafana" = "200" ]
                     '''
                 }
             }

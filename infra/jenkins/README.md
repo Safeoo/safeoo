@@ -90,15 +90,15 @@ docker compose up -d --build
 | 매개변수 | 기본값 | 내용 |
 |---|---|---|
 | `BRANCH` | `dev` | 배포할 브랜치. merge 전에 확인할 때만 작업 브랜치를 넣는다 |
-| `TARGET` | `both` | `both`(백엔드+프론트), `backend`, `frontend` |
+| `TARGET` | `both` | `both`(백엔드+프론트), `backend`, `frontend`, `monitoring`(Prometheus·Grafana 구성, 빌드 없음) |
 | `RUN_TESTS` | 켬 | 배포 전에 백엔드·프론트 테스트를 돌린다 |
 
 | 단계 | 내용 |
 |---|---|
 | 백엔드 테스트, 프론트 준비 | CI와 같다(`RUN_TESTS`를 끄면 테스트만 건너뜀) |
 | 백엔드 빌드 | `./gradlew bootJar`. 프론트는 S3에서 서빙하므로 jar에 넣지 않는다 |
-| 배포 | `deploy-backend.sh --skip-build`(jar → S3 → 앱 EC2 재시작 → ALB 정상 확인), `deploy-frontend.sh`(빌드 → S3 → `/index.html` 무효화) |
-| 확인 | CloudFront 경유로 화면 200, 인증 없는 API 401 |
+| 배포 | `deploy-backend.sh --skip-build`(jar → S3 → 앱 EC2 재시작 → ALB 정상 확인), `deploy-frontend.sh`(빌드 → S3 → `/index.html` 무효화), `deploy-monitoring.sh`(`monitoring`일 때) |
+| 확인 | CloudFront 경유로 화면 200, 인증 없는 API 401, Grafana `/grafana/api/health` 200 |
 
 - **AWS 자격 증명:** 기존 자격 증명(`~/.aws/credentials`)을 그대로 쓴다. 컨트롤러에는 Docker secret으로 들어가고, 빌드 에이전트는 **배포 단계에서만** 파일로 받는다(`withCredentials`). 테스트·빌드 단계와 에이전트 이미지에는 없다.
 - **Terraform 출력값:** 스크립트는 `TF_OUTPUTS_FILE`이 있으면 `terraform` 대신 그 파일에서 출력값을 읽는다. 에이전트에는 Terraform 상태가 없기 때문이다. 로컬에서 직접 실행하면 전처럼 `terraform output`을 쓴다.

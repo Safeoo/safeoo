@@ -183,6 +183,24 @@ data "aws_iam_policy_document" "monitoring" {
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.artifacts.arn}/monitoring/*"]
   }
+
+  # Grafana admin·viewer 비밀번호(deploy-monitoring.sh가 처음 한 번 만든다)
+  statement {
+    sid       = "ReadGrafanaParameters"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter/${local.name}/grafana/*"]
+  }
+
+  statement {
+    sid       = "DecryptGrafanaParameters"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.region}.amazonaws.com"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "monitoring" {

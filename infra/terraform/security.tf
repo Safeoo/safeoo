@@ -120,7 +120,7 @@ resource "aws_vpc_security_group_egress_rule" "loadgen_all" {
   description       = "Outbound"
 }
 
-# 모니터링: 들어오는 규칙 없음(Grafana는 Session Manager 포트 포워딩으로만 연다).
+# 모니터링: ALB에서 오는 Grafana(3000)만 받는다(운영 화면 > 모니터링 탭). Prometheus(9090)는 포트 포워딩으로만 연다.
 # 나가는 쪽은 앱 수집, CloudWatch API, 이미지·패키지 설치, SSM
 resource "aws_security_group" "monitoring" {
   name        = "${local.name}-monitoring"
@@ -135,4 +135,27 @@ resource "aws_vpc_security_group_egress_rule" "monitoring_all" {
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
   description       = "Outbound"
+}
+
+# 운영 화면 > 모니터링 탭: ALB → 모니터링 EC2의 Grafana
+resource "aws_vpc_security_group_egress_rule" "alb_to_grafana" {
+  count = var.monitoring_enabled ? 1 : 0
+
+  security_group_id            = aws_security_group.alb.id
+  referenced_security_group_id = aws_security_group.monitoring.id
+  ip_protocol                  = "tcp"
+  from_port                    = 3000
+  to_port                      = 3000
+  description                  = "Grafana"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "monitoring_from_alb" {
+  count = var.monitoring_enabled ? 1 : 0
+
+  security_group_id            = aws_security_group.monitoring.id
+  referenced_security_group_id = aws_security_group.alb.id
+  ip_protocol                  = "tcp"
+  from_port                    = 3000
+  to_port                      = 3000
+  description                  = "ALB (Grafana)"
 }

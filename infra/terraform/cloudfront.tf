@@ -94,6 +94,21 @@ resource "aws_cloudfront_distribution" "main" {
     compress                 = true
   }
 
+  # 운영 화면 > 모니터링 탭이 같은 출처로 Grafana를 화면 안에 넣는다. 캐시하지 않는다
+  dynamic "ordered_cache_behavior" {
+    for_each = var.monitoring_enabled ? [1] : []
+    content {
+      path_pattern             = "/grafana/*"
+      target_origin_id         = "alb-api"
+      viewer_protocol_policy   = "redirect-to-https"
+      allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods           = ["GET", "HEAD"]
+      cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+      compress                 = true
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"
