@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 배포 스크립트 공통: Terraform 출력 읽기, SSM 원격 실행.
 # 저장소 루트에서 Git Bash로 실행한다. AWS CLI v2와 자격 증명, terraform이 필요하다.
+# TF_OUTPUTS_FILE(terraform output -json 결과)을 주면 terraform 대신 그 파일에서 읽는다(Jenkins 배포, jq 필요).
 set -euo pipefail
 
 # Git Bash가 /index.html 같은 인자를 Windows 경로로 바꾸지 않게 한다(aws.exe는 Windows 프로그램)
@@ -12,7 +13,12 @@ TF_DIR="$ROOT/infra/terraform"
 TERRAFORM="${TERRAFORM:-terraform}"
 
 tf_out() {
-  "$TERRAFORM" -chdir="$TF_DIR" output -raw "$1"
+  if [ -n "${TF_OUTPUTS_FILE:-}" ]; then
+    jq -er --arg k "$1" '.[$k].value' "$TF_OUTPUTS_FILE" \
+      || { echo "출력값 없음: $1 ($TF_OUTPUTS_FILE). apply 후 infra/jenkins/sync-aws.sh를 실행했는지 확인한다" >&2; return 1; }
+  else
+    "$TERRAFORM" -chdir="$TF_DIR" output -raw "$1"
+  fi
 }
 
 export AWS_REGION="${AWS_REGION:-$(tf_out region)}"

@@ -2,7 +2,7 @@
 #   jenkins: 화면(127.0.0.1:8081), GitHub 확인, PR 체크 표시. 실행기 0개라 빌드를 하지 않는다
 #   agent:   빌드만 한다. 비밀값이 없고, 백엔드 테스트 단계에서만 CI DB 비밀번호를 받는다
 #   ci-db:   테스트 전용 PostgreSQL. 내부 네트워크에만 있어 PC 포트로 열리지 않는다. 메모리(tmpfs)라 내리면 비워진다
-# 비밀값: GITHUB_USER·GITHUB_TOKEN·JENKINS_ADMIN_PASSWORD는 .env, 나머지는 secrets/(init-secrets.sh가 만듦). 둘 다 Git 제외
+# 비밀값: GITHUB_USER·GITHUB_TOKEN·JENKINS_ADMIN_PASSWORD는 .env, 나머지는 secrets/(init-secrets.sh·sync-aws.sh가 만듦). 둘 다 Git 제외
 # 실행(infra/jenkins에서): ./init-secrets.sh 후 docker compose up -d --build
 name: safeoo-jenkins
 
@@ -21,6 +21,9 @@ services:
       - JENKINS_ADMIN_PASSWORD
       - CI_DB_PASSWORD
       - AGENT_SSH_KEY
+      # 배포 작업용. 기존 AWS 자격 증명 파일 사본과 terraform 출력값(sync-aws.sh가 만듦)
+      - AWS_CREDENTIALS
+      - TF_OUTPUTS
     volumes:
       - ./casc:/var/jenkins_config:ro
       - jenkins-home:/var/jenkins_home
@@ -97,6 +100,10 @@ secrets:
     file: ./secrets/ci_db_admin_password
   AGENT_SSH_KEY:
     file: ./secrets/agent_ssh_key
+  AWS_CREDENTIALS:
+    file: ./secrets/aws_credentials
+  TF_OUTPUTS:
+    file: ./secrets/tf_outputs.json
 
 volumes:
   jenkins-home:

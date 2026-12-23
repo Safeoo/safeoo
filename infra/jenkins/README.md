@@ -27,8 +27,10 @@ jenkins (컨트롤러) ── SSH ──> agent (빌드 에이전트) ── 내
 | `ci-db-init/` | CI DB 초기화: 테스트 계정 `safeoo_ci`를 만들어 DB 소유자로 지정(개발 DB의 앱 계정과 같은 권한 범위) |
 | `init-secrets.sh` | 에이전트 SSH 키와 CI DB 비밀번호를 `secrets/`에 만든다(Git 제외) |
 | `casc/jenkins.yaml` | Jenkins 설정(Configuration as Code): 관리자 계정, 자격 증명, 빌드 에이전트 |
-| `casc/jobs.groovy` | 멀티브랜치 파이프라인 `Safeoo CI`(dev와 `PR-*`만, 2분마다 확인) |
+| `casc/jobs.groovy` | 멀티브랜치 파이프라인 `Safeoo CI`(dev와 `PR-*`만, 2분마다 확인), 배포 작업 `Safeoo 배포 (AWS)` |
 | `Jenkinsfile` | 파이프라인: 백엔드 테스트 → 프론트 테스트 → 빌드(jar 보관) |
+| `Jenkinsfile.deploy` | 배포 작업(수동): 테스트 → 빌드 → AWS 배포 → 확인 |
+| `sync-aws.sh` | AWS 자격 증명 사본과 Terraform 출력값을 `secrets/`에 넣고 컨트롤러에 반영 |
 
 ## 처음 한 번
 
@@ -71,6 +73,37 @@ docker compose up -d --build
 - **dev**와 **PR**만 빌드한다. PR은 dev와 합친 결과로 빌드한다(merge 뒤 깨지는지 미리 확인).
 - 멀티브랜치는 `infra/jenkins/Jenkinsfile`이 있는 브랜치만 인식한다. 이 파일이 dev에 들어간 뒤 분기했거나 dev를 반영한 PR부터 빌드된다.
 
+## 배포 (CD, `Jenkinsfile.deploy`)
+
+`Safeoo 배포 (AWS)`(`safeoo-deploy`)는 **버튼으로만** 실행한다. AWS는 측정할 때만 띄우므로, merge했다고 자동으로 배포하지 않는다. 배포 절차는 로컬에서 쓰던 `infra/scripts/deploy-backend.sh`, `deploy-frontend.sh`를 그대로 실행한다.
+
+**AWS를 띄울 때마다 한 번** (Git Bash, `infra/jenkins`에서)
+```bash
+./sync-aws.sh
+```
+- **값 채우기:** `secrets/aws_credentials`에 `~/.aws/credentials` 사본을, `secrets/tf_outputs.json`에 `terraform output -json` 결과를 넣는다. 값은 화면에 출력하지 않는다.
+- **반영:** 컨트롤러를 다시 만들어 Jenkins 자격 증명에 반영한다. 빌드 에이전트와 CI DB는 그대로 둔다.
+- **destroy한 뒤:** 출력값이 옛 값으로 남는다. 다시 apply하면 `sync-aws.sh`를 다시 실행한다.
+
+**실행:** Jenkins 화면 → `Safeoo 배포 (AWS)` → Build with Parameters
+
+| 매개변수 | 기본값 | 내용 |
+|---|---|---|
+| `BRANCH` | `dev` | 배포할 브랜치. merge 전에 확인할 때만 작업 브랜치를 넣는다 |
+| `TARGET` | `both` | `both`(백엔드+프론트), `backend`, `frontend` |
+| `RUN_TESTS` | 켬 | 배포 전에 백엔드·프론트 테스트를 돌린다 |
+
+| 단계 | 내용 |
+|---|---|
+| 백엔드 테스트, 프론트 준비 | CI와 같다(`RUN_TESTS`를 끄면 테스트만 건너뜀) |
+| 백엔드 빌드 | `./gradlew bootJar`. 프론트는 S3에서 서빙하므로 jar에 넣지 않는다 |
+| 배포 | `deploy-backend.sh --skip-build`(jar → S3 → 앱 EC2 재시작 → ALB 정상 확인), `deploy-frontend.sh`(빌드 → S3 → `/index.html` 무효화) |
+| 확인 | CloudFront 경유로 화면 200, 인증 없는 API 401 |
+
+- **AWS 자격 증명:** 기존 자격 증명(`~/.aws/credentials`)을 그대로 쓴다. 컨트롤러에는 Docker secret으로 들어가고, 빌드 에이전트는 **배포 단계에서만** 파일로 받는다(`withCredentials`). 테스트·빌드 단계와 에이전트 이미지에는 없다.
+- **Terraform 출력값:** 스크립트는 `TF_OUTPUTS_FILE`이 있으면 `terraform` 대신 그 파일에서 출력값을 읽는다. 에이전트에는 Terraform 상태가 없기 때문이다. 로컬에서 직접 실행하면 전처럼 `terraform output`을 쓴다.
+- **AWS가 꺼져 있을 때:** 출력값이 비어 있다는 메시지를 남기고 배포 단계에서 멈춘다.
+
 ## 하지 않는 것 (다음 단계)
 
-- AWS 배포(CD)는 아직 없다. 배포 스크립트(`infra/scripts/`)가 dev에 들어간 뒤 수동 실행 단계로 붙인다.
+- 모니터링 배포(`deploy-monitoring.sh`), 데이터 적재(`load-data.sh`)는 배포 작업에 넣지 않았다. 측정 준비 단계라 로컬에서 실행한다.

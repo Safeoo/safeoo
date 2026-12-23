@@ -1,0 +1,114 @@
+// Safeoo 배포(CD): 버튼으로 실행하는 수동 작업. dev(BRANCH)를 테스트한 뒤 AWS에 배포한다.
+// AWS는 측정할 때만 띄우므로 자동 배포는 하지 않는다. 배포는 infra/scripts/의 스크립트를 그대로 쓴다(로컬 배포와 같은 절차).
+// AWS 자격 증명과 terraform 출력값은 '배포' 단계에서만 파일로 받는다. 테스트·빌드 단계에는 없다.
+pipeline {
+    agent { label 'build' }
+
+    parameters {
+        string(name: 'BRANCH', defaultValue: 'dev', description: '배포할 브랜치. 평소에는 dev. merge 전 확인할 때만 작업 브랜치')
+        choice(name: 'TARGET', choices: ['both', 'backend', 'frontend'], description: '배포 대상: both(백엔드+프론트), backend, frontend')
+        booleanParam(name: 'RUN_TESTS', defaultValue: true, description: '배포 전에 백엔드·프론트 테스트를 돌린다(끄면 빌드만)')
+    }
+
+    options {
+        // CI와 같은 실행기를 쓰고, 배포는 한 번에 하나만
+        disableConcurrentBuilds()
+        timeout(time: 40, unit: 'MINUTES')
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    environment {
+        JAVA_HOME = '/opt/jdk17'
+        GRADLE_USER_HOME = '/home/jenkins/caches/gradle'
+        npm_config_cache = '/home/jenkins/caches/npm'
+    }
+
+    stages {
+        stage('백엔드 테스트') {
+            when { expression { params.RUN_TESTS && params.TARGET != 'frontend' } }
+            environment {
+                DB_HOST = 'ci-db'
+                DB_PORT = '5432'
+                DB_NAME = 'safeoo_ci'
+                DB_USERNAME = 'safeoo_ci'
+                DB_PASSWORD = credentials('ci-db-password')
+            }
+            steps {
+                dir('backend') {
+                    sh 'chmod +x gradlew && ./gradlew --no-daemon test'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'backend/build/test-results/test/*.xml'
+                }
+            }
+        }
+
+        stage('프론트 준비') {
+            when { expression { params.TARGET != 'backend' || params.RUN_TESTS } }
+            steps {
+                dir('frontend') {
+                    sh 'npm ci --no-audit --no-fund'
+                    script {
+                        if (params.RUN_TESTS) {
+                            sh 'npm test'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('백엔드 빌드') {
+            when { expression { params.TARGET != 'frontend' } }
+            steps {
+                // 프론트는 S3·CloudFront가 서빙하므로 jar에 넣지 않는다(로컬 deploy-backend.sh와 같음)
+                dir('backend') {
+                    sh 'chmod +x gradlew && ./gradlew --no-daemon bootJar'
+                }
+            }
+        }
+
+        stage('배포') {
+            steps {
+                withCredentials([
+                    file(credentialsId: 'aws-credentials', variable: 'AWS_SHARED_CREDENTIALS_FILE'),
+                    file(credentialsId: 'aws-tf-outputs', variable: 'TF_OUTPUTS_FILE'),
+                ]) {
+                    sh '''
+                        set -eu
+                        [ -s "$AWS_SHARED_CREDENTIALS_FILE" ] || { echo "AWS 자격 증명이 비어 있다. infra/jenkins/sync-aws.sh를 실행한다"; exit 1; }
+                        jq -e '.artifacts_bucket.value' "$TF_OUTPUTS_FILE" > /dev/null \
+                          || { echo "terraform 출력값이 없다(AWS가 꺼져 있거나 sync-aws.sh 전). apply 후 sync-aws.sh를 실행한다"; exit 1; }
+                        aws sts get-caller-identity --query Account --output text > /dev/null
+                    '''
+                    script {
+                        if (params.TARGET != 'frontend') {
+                            sh 'bash infra/scripts/deploy-backend.sh --skip-build'
+                        }
+                        if (params.TARGET != 'backend') {
+                            sh 'bash infra/scripts/deploy-frontend.sh'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('확인') {
+            steps {
+                withCredentials([file(credentialsId: 'aws-tf-outputs', variable: 'TF_OUTPUTS_FILE')]) {
+                    // CloudFront 경유로 화면(200)과 API(로그인 없이 401 JSON)를 확인한다
+                    sh '''
+                        set -eu
+                        URL="$(jq -r '.cloudfront_url.value' "$TF_OUTPUTS_FILE")"
+                        page="$(curl -s -o /dev/null -w '%{http_code}' "$URL/")"
+                        api="$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/inventory")"
+                        echo "화면 $page, API(인증 없음) $api: $URL"
+                        [ "$page" = "200" ] && [ "$api" = "401" ]
+                    '''
+                }
+            }
+        }
+    }
+}

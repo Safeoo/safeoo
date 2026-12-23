@@ -49,6 +49,19 @@ credentials:
               id: ci-db-password
               description: "CI 전용 DB(ci-db 컨테이너)의 테스트 계정 safeoo_ci"
               secret: "${CI_DB_PASSWORD}"
+          # 배포 작업(safeoo-deploy)의 배포 단계에서만 파일로 넘긴다. 빌드·테스트 단계에는 없다
+          - file:
+              scope: GLOBAL
+              id: aws-credentials
+              description: "AWS 자격 증명 파일(~/.aws/credentials 사본, sync-aws.sh)"
+              fileName: credentials
+              secretBytes: "${readFileBase64:/run/secrets/AWS_CREDENTIALS}"
+          - file:
+              scope: GLOBAL
+              id: aws-tf-outputs
+              description: "terraform output -json 결과(sync-aws.sh). 배포 대상 버킷·인스턴스"
+              fileName: tf_outputs.json
+              secretBytes: "${readFileBase64:/run/secrets/TF_OUTPUTS}"
           - basicSSHUserPrivateKey:
               scope: SYSTEM
               id: agent-ssh-key

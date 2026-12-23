@@ -1,12 +1,17 @@
 # 빌드 에이전트. 컨트롤러가 SSH로 붙어 빌드를 시킨다. 비밀값과 Jenkins 홈이 없다.
 # 에이전트 프로그램은 이미지 기본 JDK 21로 돌고, 백엔드 빌드는 Jenkinsfile에서 JAVA_HOME=/opt/jdk17(Gradle 툴체인)을 쓴다.
+# AWS CLI v2와 jq는 배포 작업(Jenkinsfile.deploy)이 infra/scripts/를 실행할 때 쓴다. 자격 증명은 이미지에 없고 배포 단계에서만 받는다.
 FROM jenkins/ssh-agent:jdk21
 
 COPY --from=eclipse-temurin:17-jdk /opt/java/openjdk /opt/jdk17
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl gnupg git \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg git unzip jq \
  && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
  && apt-get install -y --no-install-recommends nodejs \
  && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/awscli.zip \
+ && unzip -q /tmp/awscli.zip -d /tmp \
+ && /tmp/aws/install \
+ && rm -rf /tmp/aws /tmp/awscli.zip \
  && mkdir -p /home/jenkins/caches \
  && chown jenkins:jenkins /home/jenkins/caches
