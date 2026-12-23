@@ -50,13 +50,13 @@ export function checkAccess(meta, user) {
 }
 
 /** 대시보드 카드(§9.1). 순서는 §10.1 기본 정렬: 재고 요약 → 임박 → 불일치 → 신규 공고 → 검토 대기. */
-// key는 GET /api/ops/dashboard 응답의 카드 key. 이동할 때 to에 응답의 초기 필터(filter)를 쿼리로 더한다.
+// key는 GET /api/ops/dashboard 응답의 카드 key. 이동할 때 to에 응답의 초기 필터(filter)를 쿼리로 더한다. hint는 무엇을 센 건수인지 알려 준다.
 const CARDS = [
-  { key: 'INVENTORY_SUMMARY', title: '재고 요약', to: '/inventory', roles: ALL },
-  { key: 'EXPIRING', title: '소비기한 임박', to: '/inventory/expiring', roles: [INV, ADM] },
-  { key: 'TRANSFER_DISCREPANCY', title: '이동 불일치', to: '/inventory/movements?tab=discrepancies', roles: [INV, ADM] },
-  { key: 'NEW_NOTICES', title: '신규 공고', to: '/notices', roles: [QA, ADM] },
-  { key: 'PENDING_REVIEW', title: '검토 대기', to: '/notices', roles: [QA, ADM] },
+  { key: 'INVENTORY_SUMMARY', title: '재고 요약', hint: '재고가 있는 사업장', to: '/inventory', roles: ALL },
+  { key: 'EXPIRING', title: '소비기한 임박', hint: '소비기한이 곧 끝나는 LOT', to: '/inventory/expiring', roles: [INV, ADM] },
+  { key: 'TRANSFER_DISCREPANCY', title: '이동 불일치', hint: '출고와 입고가 맞지 않는 이동', to: '/inventory/movements?tab=discrepancies', roles: [INV, ADM] },
+  { key: 'NEW_NOTICES', title: '신규 공고', hint: '최근 7일에 수집한 공고', to: '/notices', roles: [QA, ADM] },
+  { key: 'PENDING_REVIEW', title: '검토 대기', hint: '검토할 후보가 있는 공고', to: '/notices', roles: [QA, ADM] },
 ]
 
 export function dashboardCards(role) {
