@@ -149,4 +149,25 @@ describe('운영', () => {
     button('새로고침').click()
     await vi.waitFor(() => expect(host.textContent).toContain('실행 이력이 없습니다.'))
   })
+
+  it('모니터링 탭은 API를 부르지 않고 Grafana 앱 대시보드를 화면 안에 보여준다', async () => {
+    await mount('/ops?tab=monitoring')
+    expect(api).not.toHaveBeenCalled()
+    const frame = host.querySelector('iframe')
+    const src = new URL(frame.getAttribute('src'), 'http://localhost')
+    expect(src.pathname).toBe('/grafana/d/safeoo-app/')
+    expect(src.searchParams.has('kiosk')).toBe(true)
+    const link = host.querySelector('a[target=_blank]')
+    expect(new URL(link.getAttribute('href'), 'http://localhost').searchParams.has('kiosk')).toBe(false)
+    expect(host.querySelector('form')).toBeNull()
+  })
+
+  it('모니터링 탭에서 다른 탭으로 가면 다시 조회한다', async () => {
+    api.mockResolvedValue(page([failedJob]))
+    await mount('/ops?tab=monitoring')
+    button('Job 이력').click()
+    await vi.waitFor(() => expect(lastUrl().pathname).toBe('/api/ops/jobs'))
+    await vi.waitFor(() => expect(host.textContent).toContain('연결이 끊어졌습니다'))
+    expect(host.querySelector('iframe')).toBeNull()
+  })
 })
