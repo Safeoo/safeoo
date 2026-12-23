@@ -43,6 +43,9 @@ spring:
         temperature: 0
 
 server:
+  tomcat:
+    mbeanregistry:
+      enabled: true
   servlet:
     session:
       # 로그인 세션 (F08, PROJECT_SPEC §10.1). 화면과 API가 같은 출처라 Lax로 충분하다
@@ -60,7 +63,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoint:
     health:
       # 상태(UP/DOWN)는 누구나, DB 등 세부 정보는 관리자 로그인 때만 보여준다 (F08)
