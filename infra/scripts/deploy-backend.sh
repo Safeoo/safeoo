@@ -20,10 +20,18 @@ aws s3 cp --only-show-errors "$JAR" "s3://$ARTIFACTS/app/safeoo.jar"
 
 for id in "${INSTANCES[@]}"; do
   log "재시작: $id"
-  run_remote "$id" 120 <<'REMOTE'
+  # 재시작 직후에는 ALB가 아직 이전 상태(healthy)로 보고 있어 ALB 확인만으로는 새 프로세스가 떴는지 알 수 없다.
+  # 앱 EC2 안에서 새 프로세스의 health가 UP이 될 때까지 기다린다(Flyway 포함 최대 5분)
+  run_remote "$id" 420 <<'REMOTE'
 systemctl restart safeoo
-sleep 3
-systemctl is-active safeoo
+for i in $(seq 1 60); do
+  if curl -sf -m 3 localhost:8080/actuator/health | grep -q '"UP"'; then
+    echo "health UP ($((i * 5))초 이내)"; exit 0
+  fi
+  systemctl is-active --quiet safeoo || { echo "서비스가 멈췄다"; journalctl -u safeoo -n 30 --no-pager; exit 1; }
+  sleep 5
+done
+echo "5분 안에 health가 UP이 되지 않았다"; journalctl -u safeoo -n 30 --no-pager; exit 1
 REMOTE
 done
 

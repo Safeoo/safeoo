@@ -18,4 +18,7 @@ for name in ci_db_password ci_db_admin_password; do
     echo "만듦: secrets/$name"
   fi
 done
+# 배포 작업용 자리. 실제 값은 apply 후 sync-aws.sh가 채운다(비어 있으면 배포 작업만 실패하고 CI는 돈다)
+[ -f secrets/aws_credentials ] || { : > secrets/aws_credentials; echo "만듦(빈 파일): secrets/aws_credentials"; }
+[ -f secrets/tf_outputs.json ] || { echo '{}' > secrets/tf_outputs.json; echo "만듦(빈 값): secrets/tf_outputs.json"; }
 echo "완료. 비밀번호를 바꾸려면 secrets/의 해당 파일을 지우고 다시 실행한 뒤 docker compose up -d"

@@ -715,3 +715,22 @@
 - P5 배치가 실제 적재가 아님: 추가 데이터의 `txn_id` 형식을 잘못 바꿔 전부 `INVALID_FORMAT`. 재측정 때 생성기로 유효한 추가 데이터를 만들어 다시 잰다
 - Grafana 인프라 대시보드 변수 미치환, CloudFront 변수 기본값이 다른 배포를 가리킴
 - 재측정은 스냅샷 `safeoo-load-1m`에서 복원해 시작(배치 실험이 남긴 오류 행 제외)
+
+## 2026-12-23 · ⑮ Jenkins 배포(CD)
+
+- 수동 배포 작업 `Safeoo 배포 (AWS)`(`safeoo-deploy`, `infra/jenkins/Jenkinsfile.deploy`): 테스트 → 백엔드 빌드 → `deploy-backend.sh`·`deploy-frontend.sh` → CloudFront로 화면 200·API 401 확인
+- 매개변수: `BRANCH`(기본 dev, merge 전 확인용), `TARGET`(both/backend/frontend), `RUN_TESTS`
+
+### 결정
+- 자동 배포는 하지 않음: AWS는 측정할 때만 띄우므로 버튼으로 실행
+- AWS 자격 증명은 기존 것을 그대로 사용(사용자 결정). `sync-aws.sh`가 `~/.aws/credentials` 사본을 `secrets/`에 넣고, 컨트롤러에 Docker secret → Jenkins 파일 자격 증명으로 등록. 에이전트는 배포 단계에서만 받음(`withCredentials`)
+- 에이전트에는 Terraform 상태가 없어, `common.sh`가 `TF_OUTPUTS_FILE`(`terraform output -json`)을 읽을 수 있게 함. 로컬 실행은 그대로 `terraform output`
+
+### 문제 해결
+- 처음 만든 배포 작업이 목록에 안 보임: JCasC의 Job DSL이 설정 파일을 만든 시점이 Jenkins의 작업 목록 로드와 겹침. JCasC 다시 읽기로 해결, README에 적음
+- 백엔드 배포가 재시작 1초 만에 끝남: ALB가 아직 이전 상태를 healthy로 보고 있어 `wait target-in-service`가 바로 통과. 앱 EC2 안에서 새 프로세스 health UP을 기다리게 수정
+
+### 검증
+- 빌드 #1(both, 테스트 켬): 백엔드 테스트 통과, 프론트 83개 통과, 배포 후 화면 200·API 401. 앱 EC2에서 새 jar로 재시작된 것 확인(jar 06:28:18, 서비스 시작 06:28:20)
+- 빌드 #2(backend, 테스트 끔): 새 프로세스 health UP 20초 이내 → ALB 확인 → 화면 200·API 401
+- 에이전트 컨테이너 환경 변수에 AWS 값 0
