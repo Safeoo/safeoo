@@ -83,6 +83,18 @@ resource "aws_vpc_security_group_ingress_rule" "app_from_alb" {
   description                  = "ALB"
 }
 
+# 모니터링 EC2의 Prometheus가 앱 지표(/actuator/prometheus)를 VPC 안에서 직접 수집한다
+resource "aws_vpc_security_group_ingress_rule" "app_from_monitoring" {
+  count = var.monitoring_enabled ? 1 : 0
+
+  security_group_id            = aws_security_group.app.id
+  referenced_security_group_id = aws_security_group.monitoring.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
+  description                  = "Prometheus"
+}
+
 # 앱: 패키지 설치, SSM, S3(jar), Parameter Store, CloudWatch, RDS
 resource "aws_vpc_security_group_egress_rule" "app_all" {
   security_group_id = aws_security_group.app.id
@@ -103,6 +115,23 @@ resource "aws_vpc_security_group_ingress_rule" "rds_from_app" {
 # 부하 발생기: CloudFront(인터넷), ALB, 패키지 설치, SSM
 resource "aws_vpc_security_group_egress_rule" "loadgen_all" {
   security_group_id = aws_security_group.loadgen.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
+  description       = "Outbound"
+}
+
+# 모니터링: 들어오는 규칙 없음(Grafana는 Session Manager 포트 포워딩으로만 연다).
+# 나가는 쪽은 앱 수집, CloudWatch API, 이미지·패키지 설치, SSM
+resource "aws_security_group" "monitoring" {
+  name        = "${local.name}-monitoring"
+  description = "Prometheus and Grafana"
+  vpc_id      = aws_vpc.main.id
+
+  tags = { Name = "${local.name}-monitoring" }
+}
+
+resource "aws_vpc_security_group_egress_rule" "monitoring_all" {
+  security_group_id = aws_security_group.monitoring.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
   description       = "Outbound"

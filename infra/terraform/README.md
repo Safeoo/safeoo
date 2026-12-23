@@ -6,18 +6,19 @@
 CloudFront ─┬─ /api/* → Internal ALB → 앱 EC2 (c6i.large) → RDS PostgreSQL (db.m7g.large)
             └─ 그 외  → S3 (Vue 빌드 결과)
 k6 부하 발생기 EC2 (c6i.large) → CloudFront (기본) / ALB (보조 측정)
+모니터링 EC2 (t3.small): Prometheus → 앱 :8080/actuator/prometheus, Grafana → CloudWatch
 ```
 
 | 파일 | 내용 |
 |---|---|
 | `network.tf` | VPC, 서브넷(public·private × AZ a·c), 인터넷 게이트웨이. NAT 없음 |
-| `security.tf` | 보안 그룹. ALB ← CloudFront·k6, 앱 ← ALB, RDS ← 앱. SSH 없음 |
+| `security.tf` | 보안 그룹. ALB ← CloudFront·k6, 앱 ← ALB·모니터링(8080), RDS ← 앱. 들어오는 SSH·Grafana 포트 없음 |
 | `rds.tf` | RDS, 파라미터 그룹(`pg_stat_statements`, 느린 쿼리 로그 200ms, KST) |
-| `compute.tf` | 앱 EC2(1~2대), 부하 발생기 EC2. 초기 설정은 `templates/*.tftpl` |
+| `compute.tf` | 앱 EC2(1~2대), 부하 발생기 EC2, 모니터링 EC2. 초기 설정은 `templates/` |
 | `alb.tf` | Internal ALB, 대상 그룹(헬스체크 `/actuator/health`, 스티키 세션) |
 | `s3.tf` | 프론트 버킷(CloudFront OAC만 읽기), 산출물 버킷(jar, k6 스크립트·결과) |
 | `cloudfront.tf` | 배포, VPC origin, SPA 경로 Function(`templates/spa-rewrite.js`) |
-| `iam.tf` | EC2 역할(SSM 접속, CloudWatch Agent, 필요한 S3·Parameter Store만) |
+| `iam.tf` | EC2 역할(SSM 접속, CloudWatch Agent, 필요한 S3·Parameter Store만). 모니터링은 CloudWatch 읽기 |
 | `monitoring.tf` | CloudWatch 대시보드 1개, AWS Budgets 알림 |
 | `../cloudwatch/agent-config.json` | EC2 메모리 지표(CloudWatch Agent) |
 
@@ -82,6 +83,8 @@ unset PGPASSWORD APP_PW
 
 스크립트: `infra/scripts/deploy-backend.sh`, `deploy-frontend.sh`. 더미 데이터 적재는 `load-data.sh`, 부하 테스트 실행은 `run-loadtest.sh`(`infra/scripts/README.md`).
 
+모니터링(Prometheus·Grafana)은 `deploy-monitoring.sh`로 띄운다. Grafana는 외부에 열지 않고 Session Manager 포트 포워딩으로 내 PC의 http://localhost:3000 에서 본다. 컨테이너 안 Grafana가 IAM 역할로 CloudWatch를 읽도록 모니터링 EC2의 IMDSv2 홉 제한을 2로 둔다.
+
 ## 5. 측정 조건 바꾸기
 
 `terraform.tfvars`에서 바꾸고 다시 `apply`한다.
@@ -89,6 +92,7 @@ unset PGPASSWORD APP_PW
 | 목적 | 변수 |
 |---|---|
 | 배포·적재 중 비용 줄이기 | `loadgen_enabled = false` |
+| 모니터링 EC2 빼기(시간당 약 $0.03 절약) | `monitoring_enabled = false` |
 | 배치 실행 중 측정 | `ingest_cron = "0 * * * * *"` (1번 EC2만 켜짐) |
 | 수평 확장 실험 | `app_instance_count = 2` |
 | 원래 설계 검증 | `db_multi_az = true` |

@@ -146,3 +146,52 @@ resource "aws_iam_instance_profile" "loadgen" {
   name = "${local.name}-loadgen"
   role = aws_iam_role.loadgen.name
 }
+
+# ---------- 모니터링 ----------
+
+resource "aws_iam_role" "monitoring" {
+  name               = "${local.name}-monitoring"
+  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "monitoring_ssm" {
+  role       = aws_iam_role.monitoring.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+# Grafana CloudWatch 데이터 소스: 지표 읽기와 대시보드 변수(EC2 태그로 인스턴스 찾기)
+resource "aws_iam_role_policy_attachment" "monitoring_cloudwatch_read" {
+  role       = aws_iam_role.monitoring.name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchReadOnlyAccess"
+}
+
+data "aws_iam_policy_document" "monitoring" {
+  statement {
+    sid       = "GrafanaEc2Lookup"
+    actions   = ["ec2:DescribeInstances", "ec2:DescribeTags", "ec2:DescribeRegions", "tag:GetResources"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "ListArtifacts"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.artifacts.arn]
+  }
+
+  statement {
+    sid       = "ReadMonitoringConfig"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.artifacts.arn}/monitoring/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "monitoring" {
+  name   = "${local.name}-monitoring"
+  role   = aws_iam_role.monitoring.id
+  policy = data.aws_iam_policy_document.monitoring.json
+}
+
+resource "aws_iam_instance_profile" "monitoring" {
+  name = "${local.name}-monitoring"
+  role = aws_iam_role.monitoring.name
+}

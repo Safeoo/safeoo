@@ -81,3 +81,35 @@ resource "aws_instance" "loadgen" {
 
   tags = { Name = "${local.name}-loadgen" }
 }
+
+# Prometheus·Grafana(infra/monitoring). 구성 파일과 컨테이너 실행은 infra/scripts/deploy-monitoring.sh가 한다.
+# 측정 대상과 자원을 나누려고 앱·부하 발생기와 따로 둔다.
+resource "aws_instance" "monitoring" {
+  count = var.monitoring_enabled ? 1 : 0
+
+  ami                    = data.aws_ssm_parameter.al2023.value
+  instance_type          = var.monitoring_instance_type
+  subnet_id              = aws_subnet.public[0].id
+  vpc_security_group_ids = [aws_security_group.monitoring.id]
+  iam_instance_profile   = aws_iam_instance_profile.monitoring.name
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = 20
+  }
+
+  # 컨테이너(Grafana) 안에서도 IAM 역할 자격 증명을 받으려면 IMDSv2 홉 제한이 2 이상이어야 한다
+  metadata_options {
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  user_data                   = file("${path.module}/templates/monitoring-user-data.sh")
+  user_data_replace_on_change = true
+
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
+  tags = { Name = "${local.name}-monitoring" }
+}

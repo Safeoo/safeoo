@@ -55,6 +55,20 @@ variable "loadgen_instance_type" {
   default     = "c6i.large"
 }
 
+# ---------- 모니터링 ----------
+
+variable "monitoring_enabled" {
+  description = "Prometheus·Grafana를 띄울 모니터링 EC2를 만들지 여부(infra/monitoring)"
+  type        = bool
+  default     = true
+}
+
+variable "monitoring_instance_type" {
+  description = "모니터링 EC2 유형. 측정 대상이 아니라 버스트형도 된다. Jenkins를 함께 올리면 t3.medium 이상"
+  type        = string
+  default     = "t3.small"
+}
+
 # ---------- RDS ----------
 
 variable "db_instance_class" {

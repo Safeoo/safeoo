@@ -52,6 +52,16 @@ output "app_instance_ids_text" {
   value       = join(" ", aws_instance.app[*].id)
 }
 
+output "app_private_ips_text" {
+  description = "Prometheus 수집 대상(공백 구분)"
+  value       = join(" ", aws_instance.app[*].private_ip)
+}
+
+output "monitoring_instance_id" {
+  description = "Grafana 포트 포워딩 대상"
+  value       = one(aws_instance.monitoring[*].id)
+}
+
 output "target_group_arn" {
   description = "배포 후 대상 헬스 확인"
   value       = aws_lb_target_group.app.arn
