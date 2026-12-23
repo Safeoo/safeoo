@@ -569,6 +569,46 @@
   - 실패하면 think time만큼 쉬고 `fail()`
 - 검증(로컬, `safeoo_load`): smoke 통과(로그인 2회 = setup + VU 1), 짧은 load(VU 10)에서 로그인 11회·실패율 0, 틀린 비밀번호로 VU 5개를 돌리면 재시도가 VU당 초당 약 1회이고 62초에 로그인 기준 초과로 자동 중단
 
+## 2026-12-22 · ⑮ AWS 배포 인프라(Terraform)와 배포 스크립트
+
+### 구현
+- `infra/terraform/`: VPC(AZ a·c, public·private), Internal ALB, 앱 EC2(c6i.large), 부하 발생기 EC2(c6i.large), RDS PostgreSQL 18(db.m7g.large, Single-AZ, AZ a 고정), S3 2개(프론트, 산출물), CloudFront(VPC origin, OAC, SPA Function), CloudWatch 대시보드, Budgets(이메일 넣을 때만). 설계는 `docs/infra/ARCHITECTURE.md`(PR #42)
+- `infra/scripts/`: `deploy-backend.sh`, `deploy-frontend.sh`, `load-data.sh start|status|finish`, `run-loadtest.sh`. SSH 없이 SSM으로 원격 실행
+- `infra/cloudwatch/agent-config.json`: EC2 메모리 지표
+
+### 결정과 이유
+- 비밀값은 Terraform state 밖에 둔다. RDS 마스터는 RDS가 Secrets Manager에서 관리, 앱 비밀값 두 개(`/safeoo/app/db-password`, `/safeoo/app/demo-user-password`)는 CLI로 Parameter Store에 직접 만든다. 이 값은 destroy해도 남는다
+- AWS에서 I0490은 `http` 모드(키 없음). 공고 수집 자동 스케줄이 없어 측정 중 외부 호출이 없다. `fixture` 모드는 저장소의 `fixtures/` 폴더가 필요해 쓰지 않는다
+- RDS는 메이저 버전 `18`만 지정 → AWS 기본 마이너 18.3이 생성됨
+
+### 검증 (2026-12-22, 실제 AWS)
+- `terraform apply` 55개 생성, 앱 DB 계정 생성, 백엔드·프론트 배포, ALB 헬스 통과
+- CloudFront 경유: 화면 경로 새로고침 200(`index.html`), 로그인 전·없는 API는 401 JSON, CSRF 204 → 로그인 200, 재고·대시보드·최신성·추적 API 200(0.05~0.15초), `JSESSIONID`·`AWSALB` 쿠키 유지
+- 실제 배포에서 잡은 문제: terraform에 Git Bash 경로가 넘어감, SSM 결과 대기 무한 루프, S3에 JS가 `text/plain`으로 올라감, I0490 fixture 파일 없음 → 모두 수정
+- 같은 날 `terraform destroy`로 전부 삭제(데이터 적재 전이라 스냅샷 없음)
+
+### 다음 작업 (다른 PC에서 이어서)
+1. 준비: JDK 17, Node 22, Python, Git Bash, Terraform 1.9+, AWS CLI v2, Session Manager 플러그인, (로컬 검증용) k6·Docker. `aws configure`(서울 `ap-northeast-2`). AWS CLI·terraform이 PATH에 없으면 스크립트 실행 전에 `export TERRAFORM=<terraform.exe 경로>`와 PATH에 AWS CLI 폴더 추가
+2. `infra/terraform`: `cp terraform.tfvars.example terraform.tfvars`(Budgets 이메일), `terraform init` → `plan` → `apply`(약 15분, 이후 시간당 약 $0.46)
+3. 앱 DB 계정 생성(`infra/terraform/README.md` §3) → `infra/scripts/deploy-backend.sh` → `deploy-frontend.sh` → CloudFront 주소로 로그인 확인
+4. 데이터: `python simulator/generate_bulk.py --rows 1000000 --out data/load/staging` → `infra/scripts/load-data.sh start` → `status`로 진행 확인 → `finish`(정합성) → RDS 스냅샷(`safeoo-load-1m`)
+5. 측정: PR #43(k6)이 merge된 뒤 rebase. `run-loadtest.sh smoke` → `run-loadtest.sh load cloudfront MAX_VUS=150 RAMP=3m HOLD=0s`(탐색) → 본 측정 → `docs/evidence/perf/02-aws-baseline.md`
+6. 끝나면 `terraform destroy`. 다음에는 `db_snapshot_identifier = "safeoo-load-1m"`로 복원
+
+### 미해결
+- PR #42(설계), #43(k6) 리뷰 중. 이 브랜치는 둘이 merge된 뒤 rebase해서 PR
+- `load-data.sh`, `run-loadtest.sh`는 실제 AWS에서 아직 실행하지 않았다(가짜 명령으로 원격 스크립트 문법만 확인)
+- 앱 내부 지표(Micrometer → CloudWatch)는 백엔드 변경이라 팀 공유 후 별도 브랜치
+
+### 리뷰 반영: 지표 노출, k6 종료 코드, 적재 마무리 검증 (PR #46)
+- 지표 노출: 앱 EC2 환경 변수 `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,metrics`가 `application.yml`보다 우선해 #49의 `/actuator/prometheus`를 닫고 있었다(Prometheus 지표가 없던 때 `/actuator/metrics`로 보려고 넣은 줄). 지우고 노출 범위는 `application.yml`에서만 정한다
+- `run-loadtest.sh`: 원격이 k6 종료 코드를 출력만 하고 성공으로 끝나 실패가 호출자에게 전달되지 않았다. 원격은 결과를 S3에 올린 뒤 k6 코드로 끝내고, 로컬은 실패해도 결과를 먼저 내려받은 다음 같은 코드로 끝낸다(원격에서 바로 실패하면 `set -e`로 내려받기 전에 멈추기 때문). 나중에 Jenkins CD가 이 코드로 성공·실패를 판단한다
+- `load-data.sh finish`: 적재가 끝났는지 확인하지 않아, 적재 중에 실행하면 앱을 재시작하고 덜 적재된 상태로 스냅샷을 남길 수 있었다
+  - 재시작 전: inbox가 비었는지, 실행 중인 `transactionIngestJob`이 없는지(매분 도는 파일 확인 Job은 제외), 기록된 파일 수 ≥ 올린 CSV 수, 모두 `COMPLETED`·`COMPLETED_WITH_ERRORS`인지. 하나라도 아니면 아무것도 바꾸지 않고 실패
+  - 재시작 후: 거래 합계 = 잔량, 음수 재고 0이 아니면 실패. 성공했을 때만 스냅샷 명령 안내
+- 검증(가짜 aws와 로컬 `safeoo_load`): 원격 `finish` 스크립트를 로컬 DB에 실행해 정상(거래 1,000,001, 불일치 0, 음수 0), inbox에 CSV 남음, 올린 CSV가 기록보다 많음, 정합성 어긋남(조건을 뒤집어 시험)을 확인. `run-loadtest.sh`는 k6 코드 0·99·107과 원격 실행 실패(코드 파일 없음 → 1)가 그대로 전달됨
+- 실제 AWS 실행은 다음 apply 때 확인
+
 ## 2026-12-23 · ⑮ 로컬 Prometheus·Grafana 지표 수집과 대시보드
 
 ### 구현
@@ -592,6 +632,24 @@
 - 예원 PR(지표 내보내기) merge 전에는 dev 앱에서 수집 대상이 down
 - (해결) 배치 지표 이름은 실제로 `spring_batch_job_active_seconds_count`였다. 추정한 이름이 틀려서, 테스트 DB에 적재를 돌려 확인하고 고쳤다
 - AWS 모니터링 EC2와 배포 스크립트는 `feat/yunsu-aws-deploy`에서 추가
+
+## 2026-12-23 · ⑮ AWS 모니터링 EC2(Prometheus·Grafana)
+
+### 구현
+- Terraform: 모니터링 EC2(t3.small, public 서브넷 a), 보안 그룹(들어오는 규칙 없음, 앱 8080으로만 수집), IAM(SSM, CloudWatch 읽기, EC2 태그 조회, 산출물 버킷 `monitoring/*` 읽기). `monitoring_enabled`로 끌 수 있음
+- `infra/scripts/deploy-monitoring.sh`: `infra/monitoring`을 S3로 올리고, 앱 EC2 사설 IP로 AWS용 `prometheus.yml`을 만들어 모니터링 EC2에서 `docker compose up`. Grafana는 Session Manager 포트 포워딩으로만 봄
+
+### 결정
+- 모니터링을 앱·부하 발생기와 다른 EC2에 둠: 측정 대상과 자원을 나누기 위해. 측정 대상이 아니라 버스트형(t3.small) 허용. Jenkins를 함께 올리면 t3.medium 이상
+- IMDSv2 홉 제한 2: 컨테이너 안 Grafana가 IAM 역할로 CloudWatch를 읽기 위해
+
+### 검증
+- `terraform validate`, `plan` 통과(64개 생성, 모니터링 관련 8개 추가). 생성되는 AWS용 Prometheus 설정은 `promtool check config` 통과
+- 실제 apply·배포는 다음 AWS 측정 때(Docker 설치 user data, 포트 포워딩, CloudWatch 값 표시 확인 필요)
+
+### 미해결
+- `infra/monitoring`은 PR #45에 있어 이 브랜치에는 아직 없음. #45가 dev에 merge된 뒤 이 브랜치에 dev를 반영해야 `deploy-monitoring.sh`가 동작
+- 구성도(`docs/infra/diagrams`)에 모니터링 EC2 반영 필요(PR #42 쪽)
 
 ## 2026-12-23 · ⑮ 로컬 Jenkins CI
 
