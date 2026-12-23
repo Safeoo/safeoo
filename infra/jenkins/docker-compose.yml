@@ -37,9 +37,10 @@ services:
       context: .
       dockerfile: Dockerfile.agent
     # 공개 키만 받는다(컨트롤러의 SSH 접속 허용용). 이미지가 컨테이너 환경 변수를 SSH 세션에도 넘기므로 비밀값을 두지 않는다
-    entrypoint: ["sh", "-c", "export JENKINS_AGENT_SSH_PUBKEY=\"$$(cat /run/agent_ssh_key.pub)\"; exec setup-sshd"]
+    # 이미지가 /run을 볼륨으로 잡아 그 아래 파일 마운트가 가려지므로 /etc 아래에 둔다
+    entrypoint: ["sh", "-c", "export JENKINS_AGENT_SSH_PUBKEY=\"$$(cat /etc/jenkins-agent/agent_ssh_key.pub)\"; exec setup-sshd"]
     volumes:
-      - ./secrets/agent_ssh_key.pub:/run/agent_ssh_key.pub:ro
+      - ./secrets/agent_ssh_key.pub:/etc/jenkins-agent/agent_ssh_key.pub:ro
       - agent-work:/home/jenkins/agent
       # Gradle·npm 캐시. 두 번째 빌드부터 빨라진다
       - agent-cache:/home/jenkins/caches
