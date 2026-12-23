@@ -103,6 +103,8 @@ docker compose up -d --build
 - **AWS 자격 증명:** 기존 자격 증명(`~/.aws/credentials`)을 그대로 쓴다. 컨트롤러에는 Docker secret으로 들어가고, 빌드 에이전트는 **배포 단계에서만** 파일로 받는다(`withCredentials`). 테스트·빌드 단계와 에이전트 이미지에는 없다.
 - **Terraform 출력값:** 스크립트는 `TF_OUTPUTS_FILE`이 있으면 `terraform` 대신 그 파일에서 출력값을 읽는다. 에이전트에는 Terraform 상태가 없기 때문이다. 로컬에서 직접 실행하면 전처럼 `terraform output`을 쓴다.
 - **AWS가 꺼져 있을 때:** 출력값이 비어 있다는 메시지를 남기고 배포 단계에서 멈춘다.
+- **배포 작업이 목록에 없을 때:** 이 작업을 처음 만드는 재시작에서, Jenkins가 작업 목록을 읽는 시점과 겹쳐 화면에 안 보일 수 있다(설정 파일은 만들어짐). **Jenkins 관리 → Configuration as Code → Reload existing configuration**을 누르면 나타난다. 그 뒤 재시작부터는 정상이다.
+- **백엔드 배포 확인:** 재시작 직후에는 ALB가 아직 이전 상태(healthy)로 보고 있다. 그래서 스크립트가 먼저 앱 EC2 안에서 새 프로세스의 health가 `UP`이 될 때까지 기다리고(최대 5분), 그다음 ALB를 확인한다.
 
 ## 하지 않는 것 (다음 단계)
 
