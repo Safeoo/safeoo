@@ -734,3 +734,24 @@
 - 빌드 #1(both, 테스트 켬): 백엔드 테스트 통과, 프론트 83개 통과, 배포 후 화면 200·API 401. 앱 EC2에서 새 jar로 재시작된 것 확인(jar 06:28:18, 서비스 시작 06:28:20)
 - 빌드 #2(backend, 테스트 끔): 새 프로세스 health UP 20초 이내 → ALB 확인 → 화면 200·API 401
 - 에이전트 컨테이너 환경 변수에 AWS 값 0
+
+## 2026-12-23 · ⑮ 운영 화면에 Grafana 모니터링 탭
+
+- 운영(SCR-10, 시스템 관리자만)에 "모니터링" 탭: Grafana 앱 대시보드를 화면 안에 넣음(iframe, kiosk·밝은 테마), 새 창에서 열기 링크
+- 경로: CloudFront `/grafana/*` → Internal ALB 경로 규칙 → 모니터링 EC2:3000. Grafana는 `/grafana/` 하위 경로로 서빙
+- 로컬: Vite가 `/grafana`를 로컬 Grafana(3000)로 넘김. 로컬 Grafana 주소는 http://localhost:3000/grafana/
+- Jenkins 배포 작업 `TARGET`에 `monitoring` 추가(`deploy-monitoring.sh`), 확인 단계에 Grafana 200 추가
+
+### 결정
+- 관리자만: Grafana는 서버·DB 운영 지표라 업무 담당자(재고·품질)에게는 보이지 않음. 새 메뉴 대신 운영 화면 탭으로 넣어 메뉴 표(§9.2)는 그대로 둠
+- AWS Grafana 인증은 Grafana 자체 로그인(사용자 결정 A안): 익명 접근을 끄고 읽기 전용 `viewer` 계정. 비밀번호는 Parameter Store `/safeoo/grafana/*`, `deploy-monitoring.sh`가 없을 때만 만듦
+  - 앱이 Grafana 요청을 대신 넘기는 방식(로그인 한 번)은 Grafana 요청이 앱 지표에 섞여 측정을 흐리므로 쓰지 않음
+- CD는 지금처럼 버튼(사용자 결정 A안). dev merge 후 CI는 자동, 배포는 `BRANCH=dev`로 실행
+
+### 검증
+- 로컬: 5173 → 운영 → 모니터링에서 로컬 Grafana 대시보드가 화면 안에 뜸. 프론트 테스트 85개 통과(모니터링 탭 2개 추가)
+- `terraform plan`: 추가 5·수정 2·삭제 0(현재 RDS가 스냅샷 복원본이라 `db_snapshot_identifier=safeoo-load-1m`을 같이 줌). apply 완료
+- AWS 화면 확인은 dev merge 후 Jenkins 배포(`monitoring` → `both`)로 함
+
+### 미해결
+- `PROJECT_SPEC.md` SCR-10에 모니터링 탭 반영: 별도 PR로 제안
