@@ -17,6 +17,9 @@ export function makeSummary(label) {
       latencyAvgMs: round(v('http_req_duration{kind:query,expected_response:true}', 'avg')),
       latencyP95Ms: round(v('http_req_duration{kind:query,expected_response:true}', 'p(95)')),
       errorRate: v('http_req_failed{kind:query}', 'rate'),
+      // 로그인: 정상이면 횟수 ≈ 최대 VU 수, 실패율 0
+      loginCount: v('http_reqs{name:auth_login}', 'count') || 0,
+      loginFailRate: v('http_req_failed{name:auth_login}', 'rate'),
       vusMax: v('vus_max', 'max'),
     };
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');

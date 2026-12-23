@@ -24,6 +24,8 @@ export const options = {
     ...ABORT_THRESHOLDS,
     'http_req_duration{kind:query,expected_response:true}': ['p(95)<2000'],
     'http_reqs{kind:query,expected_response:true}': ['count>=0'],
+    'http_req_failed{name:auth_login}': [...ABORT_THRESHOLDS['http_req_failed{name:auth_login}'], 'rate<0.01'],
+    'http_reqs{name:auth_login}': ['count>=0'],
   },
 };
 

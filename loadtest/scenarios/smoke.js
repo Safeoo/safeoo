@@ -15,6 +15,8 @@ export const options = {
     'http_reqs{kind:query,expected_response:true}': ['count>=0'],
     'http_req_duration{kind:query,expected_response:true}': ['avg>=0'],
     'http_req_failed{kind:query}': ['rate==0'],
+    'http_req_failed{name:auth_login}': ['rate==0'],
+    'http_reqs{name:auth_login}': ['count>=0'],
   },
 };
 

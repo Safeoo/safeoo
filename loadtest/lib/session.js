@@ -1,6 +1,6 @@
 import http from 'k6/http';
-import { check, fail } from 'k6';
-import { BASE_URL, USER, PASSWORD } from './config.js';
+import { check, fail, sleep } from 'k6';
+import { BASE_URL, USER, PASSWORD, THINK } from './config.js';
 
 // VU마다 한 번만 로그인하고 세션 쿠키를 반복 사이에 유지한다(LOADTEST_PLAN §4).
 // 쿠키가 유지되려면 옵션에 noCookiesReset: true가 있어야 한다. 없으면 k6가 반복마다 쿠키를 지운다.
@@ -31,6 +31,8 @@ export function ensureLogin() {
     },
   );
   if (!check(res, { 'login 200': (r) => r.status === 200 })) {
+    // 바로 끝내면 다음 반복이 쉬지 않고 다시 로그인한다. 로그인은 비밀번호 해시 검증으로 비싸서 그 자체가 부하가 된다
+    sleep(THINK);
     fail(`로그인 실패: status ${res.status}`);
   }
   loggedIn = true;

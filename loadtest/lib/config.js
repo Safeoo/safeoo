@@ -16,8 +16,12 @@ export const QUERY = { kind: 'query' };
 export const JUDGE_THRESHOLDS = {
   'http_req_duration{kind:query,expected_response:true}': ['avg<200', 'p(95)<1000'],
   'http_req_failed{kind:query}': ['rate<0.01'],
+  // 로그인 실패는 조회 오류율에 잡히지 않는다(kind=auth). 실패한 VU는 조회를 보내지 않아 실제 부하만 줄어드므로 따로 본다
+  'http_req_failed{name:auth_login}': ['rate<0.01'],
   // TPS 계산용. 값과 상관없이 항상 통과하는 조건을 걸어 하위 지표가 결과에 남게 한다.
   'http_reqs{kind:query,expected_response:true}': ['count>=0'],
+  // 로그인 횟수 기록용. 정상이면 최대 VU 수와 비슷하다. 크게 많으면 세션이 자주 끊긴다는 신호
+  'http_reqs{name:auth_login}': ['count>=0'],
 };
 
 // 자동 중단(LOADTEST_PLAN §3). k6 임계값은 테스트 시작부터의 누적값으로 판정한다.
@@ -25,6 +29,7 @@ export const JUDGE_THRESHOLDS = {
 export const ABORT_THRESHOLDS = {
   'http_req_failed{kind:query}': [{ threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '1m' }],
   'http_req_duration{kind:query}': [{ threshold: 'p(95)<3000', abortOnFail: true, delayAbortEval: '1m' }],
+  'http_req_failed{name:auth_login}': [{ threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '1m' }],
 };
 
 export function requirePassword() {
