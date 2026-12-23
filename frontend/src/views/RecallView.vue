@@ -82,7 +82,7 @@ watch(() => route.fullPath, load, { immediate: true })
     <p v-if="!detail.targets.length">회수 대상이 없습니다.</p>
     <div v-else class="table"><table><thead><tr><th>유형</th><th>대상</th><th>LOT ID</th><th>순납품량</th><th>확인 회수량</th></tr></thead>
       <tbody><tr v-for="target in detail.targets" :key="target.targetId"><td>{{ target.targetType }}</td><td>{{ target.targetCode }}</td><td>{{ target.lotId }}</td><td>{{ target.shippedQty ?? '—' }}</td>
-        <td v-if="target.targetType === 'CUSTOMER'"><input v-model="returned[target.targetId]" type="number" min="0" :max="target.shippedQty" step="0.001" :disabled="!canEdit || saving || !target.selected || detail.status !== 'IN_PROGRESS'" />
+        <td v-if="target.targetType === 'CUSTOMER'"><input v-model="returned[target.targetId]" class="returned-qty" aria-label="확인 회수량" type="number" min="0" :max="target.shippedQty" step="0.001" :disabled="!canEdit || saving || !target.selected || detail.status !== 'IN_PROGRESS'" />
           <button v-if="canEdit && target.selected && detail.status === 'IN_PROGRESS'" :disabled="saving || returned[target.targetId] === ''" @click="change(`target:${target.targetId}`)">저장</button></td><td v-else>—</td></tr></tbody></table></div>
 
     <h2>진행 상태</h2>
@@ -100,4 +100,4 @@ watch(() => route.fullPath, load, { immediate: true })
   </section>
 </template>
 
-<style scoped>.table{overflow:auto;background:#fff;border:1px solid var(--line);margin:.75rem 0}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:.6rem .8rem;text-align:left}th{background:#f0f3f7}tbody tr+tr{border-top:1px solid var(--line)}button{margin:.25rem}.error{color:#b42318}</style>
+<style scoped>.table{overflow:auto;background:#fff;border:1px solid var(--line);margin:.75rem 0}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:.6rem .8rem;text-align:left}th{background:#f0f3f7}tbody tr+tr{border-top:1px solid var(--line)}button{margin:.25rem}.returned-qty{width:8rem;vertical-align:middle}.error{color:#b42318}</style>
