@@ -1,0 +1,12 @@
+# 빌드 에이전트. 컨트롤러가 SSH로 붙어 빌드를 시킨다. 비밀값과 Jenkins 홈이 없다.
+# 에이전트 프로그램은 이미지 기본 JDK 21로 돌고, 백엔드 빌드는 Jenkinsfile에서 JAVA_HOME=/opt/jdk17(Gradle 툴체인)을 쓴다.
+FROM jenkins/ssh-agent:jdk21
+
+COPY --from=eclipse-temurin:17-jdk /opt/java/openjdk /opt/jdk17
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg git \
+ && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+ && apt-get install -y --no-install-recommends nodejs \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /home/jenkins/caches \
+ && chown jenkins:jenkins /home/jenkins/caches

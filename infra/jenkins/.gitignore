@@ -1,0 +1,2 @@
+# init-secrets.sh가 만드는 SSH 키·CI DB 비밀번호
+secrets/

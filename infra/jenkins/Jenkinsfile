@@ -1,0 +1,69 @@
+// Safeoo CI: 백엔드 테스트 → 프론트 테스트 → 빌드(프론트를 jar에 포함).
+// 빌드 에이전트(label: build)에서만 돈다. 백엔드 테스트는 실제 PostgreSQL(H2 금지)인 CI 전용 DB 컨테이너(ci-db)를 쓴다.
+pipeline {
+    agent { label 'build' }
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    environment {
+        // Gradle 툴체인이 JDK 17을 요구한다
+        JAVA_HOME = '/opt/jdk17'
+        // AI 설정은 건드리지 않는다. 테스트는 기본값(AI 구현)을 전제로 가짜 서버를 쓰고 외부 API를 부르지 않는다
+        // 빌드마다 내려받지 않게 에이전트 캐시 볼륨에 둔다
+        GRADLE_USER_HOME = '/home/jenkins/caches/gradle'
+        npm_config_cache = '/home/jenkins/caches/npm'
+    }
+
+    stages {
+        stage('백엔드 테스트') {
+            // DB 접속 정보는 이 단계에서만 넘긴다
+            environment {
+                DB_HOST = 'ci-db'
+                DB_PORT = '5432'
+                DB_NAME = 'safeoo_ci'
+                DB_USERNAME = 'safeoo_ci'
+                DB_PASSWORD = credentials('ci-db-password')
+            }
+            steps {
+                dir('backend') {
+                    sh 'chmod +x gradlew && ./gradlew --no-daemon test'
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'backend/build/test-results/test/*.xml'
+                }
+            }
+        }
+
+        stage('프론트 테스트') {
+            steps {
+                dir('frontend') {
+                    sh 'npm ci --no-audit --no-fund && npm test'
+                }
+            }
+        }
+
+        stage('빌드') {
+            steps {
+                // 프론트 빌드 결과가 backend/src/main/resources/static/에 생겨 jar에 들어간다
+                dir('frontend') {
+                    sh 'npm run build'
+                }
+                dir('backend') {
+                    sh './gradlew --no-daemon bootJar'
+                }
+            }
+            post {
+                success {
+                    archiveArtifacts artifacts: 'backend/build/libs/*.jar', excludes: 'backend/build/libs/*-plain.jar', fingerprint: true
+                }
+            }
+        }
+    }
+}
