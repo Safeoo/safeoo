@@ -65,9 +65,10 @@ function search() {
   return go(tab.value, query)
 }
 
+/** 현재 탭은 두고 입력값과 주소의 필터·page를 비운다. 주소가 이미 비어 있으면 다시 조회만 한다. */
 function clearFilters() {
-  if (Object.values(filters).every(value => !value) && !route.query.page) reload.value++
-  else go(tab.value)
+  for (const field of Object.keys(filters)) filters[field] = ''
+  return go(tab.value).then(failure => { if (failure) reload.value++ })
 }
 
 function changePage(page) {

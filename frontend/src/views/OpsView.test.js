@@ -99,6 +99,49 @@ describe('운영', () => {
     expect(lastUrl().searchParams.get('page')).toBe('0')
   })
 
+  it.each([
+    ['files', 'jobExecutionId'],
+    ['errors', 'fileId'],
+  ])('%s 탭에서 조회하지 않은 입력값도 초기화하면 비우고 다시 조회한다', async (tab, field) => {
+    api.mockResolvedValue(page([]))
+    await mount(`/ops?tab=${tab}`)
+    const calls = api.mock.calls.length
+    const input = host.querySelector('input')
+    input.value = '12'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    button('초기화').click()
+    await vi.waitFor(() => expect(api.mock.calls.length).toBe(calls + 1))
+    expect(host.querySelector('input').value).toBe('')
+    expect(lastUrl().searchParams.has(field)).toBe(false)
+    expect(router.currentRoute.value.query).toEqual({ tab })
+  })
+
+  it('URL 조건을 입력칸에서 지운 뒤 초기화해도 이전 조건이 되살아나지 않는다', async () => {
+    api.mockResolvedValue(page([file]))
+    await mount('/ops?tab=files&jobExecutionId=7')
+    const calls = api.mock.calls.length
+    const input = host.querySelector('input')
+    input.value = ''
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    button('초기화').click()
+    await vi.waitFor(() => expect(api.mock.calls.length).toBe(calls + 1))
+    expect(router.currentRoute.value.query).toEqual({ tab: 'files' })
+    expect(Object.fromEntries(lastUrl().searchParams)).toEqual({ page: '0', size: '50' })
+    expect(host.querySelector('input').value).toBe('')
+  })
+
+  it('초기화하면 현재 탭은 두고 URL의 필터와 page를 모두 지운다', async () => {
+    api.mockResolvedValue(page([file], { page: 2, total: 120 }))
+    await mount('/ops?tab=files&jobExecutionId=7&status=FAILED&page=2')
+    button('초기화').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ tab: 'files' }))
+    await vi.waitFor(() => expect(Object.fromEntries(lastUrl().searchParams)).toEqual({ page: '0', size: '50' }))
+    expect(host.querySelector('input').value).toBe('')
+    expect(host.querySelector('select').value).toBe('')
+  })
+
   it('조회에 실패하면 오류를 보여주고 다시 조회할 수 있다', async () => {
     api.mockRejectedValueOnce(Object.assign(new Error('서버 오류'), { details: [] })).mockResolvedValueOnce(page([]))
     await mount('/ops')
