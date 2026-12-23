@@ -536,6 +536,39 @@
 - 앱 내부 지표(Hikari·Tomcat·GC)를 CloudWatch로 보내려면 백엔드에 Micrometer 의존성 추가가 필요하다. 팀 공유 후 별도 브랜치
 - RDS PostgreSQL 18 지원 여부, Terraform의 CloudFront VPC origin 지원 버전 확인 필요
 
+## 2026-12-22 · ⑮ k6 부하 테스트 스크립트와 로컬 스크립트 검증
+
+### 구현
+- `loadtest/`: k6 스크립트. `smoke.js`(동작 확인), `load.js`(VU 0 → `MAX_VUS`, 10분 증가 + 2분 유지, think time 1초), `batch-concurrent.js`(배치 실행 중 일정 VU), `tools/timeline.py`(CSV를 30초 구간 표로 바꾸고 저하 지점 표시)
+- `docs/evidence/perf/01-local-script-check.md`: 로컬 스크립트 검증 결과
+
+### 결정과 이유
+- **로컬은 스크립트 검증만 한다.** 로컬 DB는 CPU 16스레드, RDS는 2 vCPU라 수치를 비교할 수 없다. 기준값·개선·재측정은 모두 AWS에서 같은 조건으로 한다
+- **부하 방식은 VU 기반(`ramping-vus`) + think time 1초.** 사람이 화면에서 조회하는 서비스라 "응답을 보고 다음 행동"에 가깝다. 병목 신호는 VU가 늘어도 TPS가 오르지 않는 정체 지점이다. 처음에 요청률 기반(`ramping-arrival-rate`)으로 썼다가 바꿨다
+- VU마다 한 번 로그인(CSRF 쿠키 → JSON 로그인)하고 `noCookiesReset: true`로 세션을 유지한다. 반복 1회 = 조회 1건 + think time. 로그인 요청은 `kind=auth`로 태그해 TPS에서 뺀다
+- LOT 추적(25%)은 `setup()`에서 실제 LOT(납품된 제품 LOT과 그 원료 LOT)을 모아 쓴다. 없는 LOT을 조회하면 빈 결과가 바로 나와 부하가 작게 잡히기 때문이다. 회수·공고(5%)는 품질 담당 권한이고 데이터가 없어 재고에 합쳤다
+- 비밀번호는 `LOADTEST_PASSWORD` 환경 변수로만 받는다. 실행할 때 `.env`의 `DEMO_USER_PASSWORD`를 넘긴다
+- 로컬 데이터는 별도 DB `safeoo_load`와 폴더 `data/load/`에 둔다(백엔드 테스트가 로컬 DB를 비우므로)
+
+### 검증
+- smoke: API 8종 × 3회, 조회 24건 200, 로그인은 처음 한 번만. `noCookiesReset`을 끄면 401
+- `load.js` 짧게(`MAX_VUS=20`, 1분 증가): 반복 1회 평균 1.11초(조회 약 0.1초 + think 1초), 오류 0. `timeline.py` 판정 동작 확인
+- 100만 건 적재 9분 20초(약 1,790행/초), 불일치·음수 재고 0
+
+### 미해결
+- 로컬 참고: 약 30 TPS 근처에서 DB CPU 포화, 무거운 쿼리 `countSummary`·`findLots`·`findDataAsOf`(`InventoryMapper`, 재고 화면 담당 영역). AWS에서 같은 병목이 보이면 협의 후 개선
+- 로컬 Docker `/dev/shm` 64MB 부족으로 병렬 쿼리 500 오류. `docker-compose.yml`에 `shm_size` 추가를 별도 제안
+- AWS 본 측정 전에 3분 탐색 측정으로 `MAX_VUS`를 조정한다
+
+### 리뷰 반영: 로그인 실패를 따로 판정 (PR #43)
+- 리뷰: 로그인 실패 시 `fail()`은 그 반복만 끝내고, 로그인은 `kind=auth`라 조회 오류율에서 빠진다. 실패한 VU는 조회를 보내지 않아 실제 부하가 줄어도 결과에 드러나지 않는다
+- 추가로 발견: 실패하면 `sleep(THINK)`에 닿지 못해 다음 반복이 바로 다시 로그인했다. 로그인은 비밀번호 해시 검증으로 비싸서 재시도 자체가 부하가 된다
+- 반영
+  - 로그인 실패율: 판단 기준 1% 미만, 5% 초과 시 자동 중단(시작 1분 유예)
+  - 요약에 `loginCount`(정상이면 최대 VU 수 + setup 1과 비슷), `loginFailRate` 추가
+  - 실패하면 think time만큼 쉬고 `fail()`
+- 검증(로컬, `safeoo_load`): smoke 통과(로그인 2회 = setup + VU 1), 짧은 load(VU 10)에서 로그인 11회·실패율 0, 틀린 비밀번호로 VU 5개를 돌리면 재시도가 VU당 초당 약 1회이고 62초에 로그인 기준 초과로 자동 중단
+
 ## 2026-12-23 · ⑮ 로컬 Prometheus·Grafana 지표 수집과 대시보드
 
 ### 구현
