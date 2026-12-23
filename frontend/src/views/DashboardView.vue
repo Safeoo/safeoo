@@ -12,6 +12,8 @@ const error = ref('')
 const number = new Intl.NumberFormat('ko-KR')
 const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' })
 let mounted = true
+/** 0건이 아니면 담당자가 처리할 일이 있는 카드 */
+const ATTENTION = new Set(['EXPIRING', 'TRANSFER_DISCREPANCY', 'PENDING_REVIEW'])
 
 /** 로딩 중에는 역할에 맞는 카드 자리만 보여 준다 */
 const placeholders = computed(() => dashboardCards(session.user?.role))
@@ -70,13 +72,14 @@ onUnmounted(() => { mounted = false })
       재고 카드 수치가 최신이 아닐 수 있습니다.
     </p>
     <div class="cards">
-      <RouterLink v-for="c in cards" :key="c.key" :to="c.link" class="card" :data-card="c.key">
+      <RouterLink v-for="c in cards" :key="c.key" :to="c.link" class="card" :data-card="c.key" :class="{ attention: c.count > 0 && ATTENTION.has(c.key) }">
         <span class="card-head">
           <strong>{{ c.title }}</strong>
           <span v-if="c.feedWarning" class="badge" title="사업장 수신 이상: 아래 최신성 표를 확인하세요">최신성 경고</span>
         </span>
         <span class="count">{{ number.format(c.count) }}건</span>
-        <span v-if="c.expiredCount != null" class="muted">만료 {{ number.format(c.expiredCount) }}건 별도</span>
+        <span class="hint">{{ c.hint }}</span>
+        <span v-if="c.expiredCount != null" class="expired">만료 {{ number.format(c.expiredCount) }}건 별도</span>
         <span class="muted as-of">
           기준
           <time v-if="c.dataAsOf" :datetime="c.dataAsOf">{{ kst.format(new Date(c.dataAsOf)) }}</time>
@@ -91,8 +94,13 @@ onUnmounted(() => { mounted = false })
 
 <style scoped>
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.count { font-size: 1.6rem; font-weight: 700; color: var(--navy-deep); font-variant-numeric: tabular-nums; }
-.as-of { font-size: 0.85rem; }
+.cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.card { align-content: start; border-top: 3px solid #b9c7da; }
+.card.attention { border-top-color: #d98a1f; }
+.hint { font-size: .84rem; color: #475569; }
+.expired { font-size: .84rem; color: var(--danger); }
+.count { font-size: 2rem; line-height: 1.2; font-weight: 700; color: var(--navy-deep); font-variant-numeric: tabular-nums; }
+.as-of { align-self: end; font-size: 0.78rem; }
 .badge { font-size: 0.75rem; font-weight: 600; padding: 0.1rem 0.4rem; border-radius: 4px; color: #962234; background: #fff0f1; white-space: nowrap; }
 .freshness-alert { margin: 0 0 1rem; padding: 0.6rem 0.8rem; border-radius: 6px; color: #794700; background: #fff4df; }
 .dashboard-error { display: flex; align-items: center; gap: 1rem; }

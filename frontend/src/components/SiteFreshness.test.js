@@ -55,4 +55,17 @@ describe('사업장 데이터 최신성', () => {
     expect(host.textContent).toContain('수신 기록 없음')
     expect(api).toHaveBeenCalledTimes(2)
   })
+
+  it('모두 정상이면 표를 접고, 이상이 있으면 펼쳐서 그 사업장을 먼저 보인다', async () => {
+    const site = (siteCode, extra) => ({ siteCode, siteName: siteCode, status: 'FRESH', lastFileAt: freshAt, lastTxnAt: txnAt, lastSeq: 1, ...extra })
+    api.mockResolvedValueOnce({ dataAsOf: freshAt, content: [site('D01'), site('D02')] })
+      .mockResolvedValueOnce({ dataAsOf: freshAt, content: [site('D01'), site('D02', { status: 'STALE' })] })
+    mount()
+    await vi.waitFor(() => expect(host.querySelector('details')).toBeTruthy())
+    expect(host.querySelector('details').open).toBe(false)
+    expect(host.querySelector('.freshness-counts').textContent).toContain('정상 2')
+    host.querySelector('button').click()
+    await vi.waitFor(() => expect(host.querySelector('details')?.open).toBe(true))
+    expect(host.querySelector('tbody tr').textContent).toContain('D02')
+  })
 })
