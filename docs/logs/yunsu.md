@@ -535,3 +535,68 @@
 - 명세와 다른 점: 클라우드 배포(§1 제외 범위), AWS에서 프론트 분리(§11 배포 단위). 명세 반영은 별도 PR로 제안
 - 앱 내부 지표(Hikari·Tomcat·GC)를 CloudWatch로 보내려면 백엔드에 Micrometer 의존성 추가가 필요하다. 팀 공유 후 별도 브랜치
 - RDS PostgreSQL 18 지원 여부, Terraform의 CloudFront VPC origin 지원 버전 확인 필요
+
+## 2026-12-23 · ⑮ 로컬 Prometheus·Grafana 지표 수집과 대시보드
+
+### 구현
+- `infra/monitoring/`: Prometheus(5초 수집)·Grafana를 Docker로 구성. 루트 `docker-compose.yml`(공통 환경)과 분리, 127.0.0.1에만 열고 로컬 전용으로 로그인 없음
+- 대시보드 2개: "Safeoo 앱 성능"(Prometheus: TPS·평균·p95·오류율, API별, Hikari, Tomcat, JVM, 배치), "Safeoo 인프라 (CloudWatch)"(CloudFront·ALB·앱 EC2·RDS·부하 발생기)
+- CloudWatch 데이터 소스는 AWS SDK 기본 자격 증명(EC2는 IAM 역할, 로컬은 `docker-compose.aws.yml`로 `~/.aws` 읽기 전용 연결)
+
+### 결정
+- 역할 분담(예원): 앱이 지표를 내보내는 설정(Prometheus 레지스트리, `/actuator/prometheus` 노출, 응답 시간 히스토그램, Tomcat MBean)은 예원, 수집·화면·AWS 구성은 윤수. 접점은 `/actuator/prometheus` 하나
+- 기준값 측정 전에 지표 수집을 갖춘다. 개선 전후를 같은 도구로 비교하기 위해
+- TPS·응답 시간은 `/api/auth/**`를 빼고 계산(k6 `kind:query`와 같은 기준). 5xx가 없을 때 오류율이 비지 않게 `or vector(0)`
+- (PR #45 리뷰 반영) 성공·실패 기준을 k6와 통일: 성공 2xx·3xx, 실패 4xx·5xx(`outcome` 라벨), 평균·p95는 성공 응답만. 처음에는 5xx만 실패로 세어 401 같은 4xx가 TPS에 들어가고 지연이 낮게 보일 수 있었다
+- (PR #45 리뷰 반영) p95 기준이 배치 여부로 다르므로(1초/2초) 배치 상태 카드, "p95 ÷ 적용 기준" 판정, 1초·2초 기준선, 배치 구간 음영을 추가
+
+### 검증
+- 앱 쪽 설정을 로컬에서만 임시 적용(커밋 안 함) 후 k6 `load.js`(VU 20, 3분): 수집 대상 up, 배치 패널을 뺀 19개 패널 값 표시를 캡처로 확인
+- CloudWatch: 데이터 소스 상태 OK, 변수 조회·패널 쿼리 형식 확인. 값 확인은 AWS 배포 때
+- 최신 dev 백엔드 테스트 422개 통과(`DB_NAME=safeoo_test`)
+
+### 미해결
+- 예원 PR(지표 내보내기) merge 전에는 dev 앱에서 수집 대상이 down
+- (해결) 배치 지표 이름은 실제로 `spring_batch_job_active_seconds_count`였다. 추정한 이름이 틀려서, 테스트 DB에 적재를 돌려 확인하고 고쳤다
+- AWS 모니터링 EC2와 배포 스크립트는 `feat/yunsu-aws-deploy`에서 추가
+
+## 2026-12-23 · ⑮ 로컬 Jenkins CI
+
+### 구현
+- `infra/jenkins/`: Jenkins를 내 PC Docker로 실행(127.0.0.1:8081). JDK 17(Gradle 툴체인)·Node 22 포함 이미지, Configuration as Code로 관리자·자격 증명·작업을 코드로 관리
+- 멀티브랜치 파이프라인 `Safeoo CI`: dev와 PR만, 2분마다 저장소 확인(webhook 없음). PR은 dev와 합친 결과로 빌드하고 결과를 PR 체크로 남김
+- `Jenkinsfile`: 백엔드 테스트(실제 PostgreSQL, CI 전용 DB `safeoo_ci`) → 프론트 테스트 → 프론트 포함 jar 빌드·보관
+
+### 결정
+- 로컬 Docker(A안): 추가 비용 없음, 들어오는 연결이 없어 방화벽·webhook 설정이 필요 없음. 대신 PC가 켜져 있을 때만 동작
+- CI 전용 DB 분리: 테스트가 DB를 비우므로 개발용 `safeoo`·`safeoo_test`와 나눔. 실행기 1개로 빌드끼리도 겹치지 않게
+- 비밀값은 Docker secrets(`/run/secrets`)로만 전달: 컨테이너 환경 변수에 없어 빌드 로그·환경에서 보이지 않음. GitHub 토큰은 `infra/jenkins/.env`(Git 제외)
+- CI는 AI 설정을 덮어쓰지 않음: `SAFEOO_AI_ENABLED=false`를 넣었더니 기본값(AI 구현)을 전제로 한 테스트 18개가 실패했다. 테스트는 가짜 서버를 써서 외부 호출이 없다
+
+### 검증
+- 검증 전용 설정(로컬 저장소를 읽기 전용으로 붙임, 커밋 안 함)으로 이 브랜치의 `Jenkinsfile` 실행: 백엔드 422개 통과, 프론트 13개 파일 통과, jar 보관, 2분 12초
+- 설정 적용 확인: 작업 생성, 자격 증명 2개, 익명 접근 403, 비밀값이 환경 변수에 없음, 저장소 확인 동작(dev는 `Jenkinsfile`이 없어 대상 아님)
+- 실제 GitHub 토큰으로 PR 체크 표시는 사용자가 토큰을 넣은 뒤 확인
+
+### 미해결
+- dev에 `infra/jenkins/Jenkinsfile`이 들어가야 dev·PR 빌드가 시작됨
+- 저장소가 현재 공개(PUBLIC)라 읽기는 토큰 없이도 됨. 토큰은 PR 체크 표시에 필요
+- CD(AWS 배포)는 배포 스크립트가 dev에 들어간 뒤 추가
+
+### 리뷰 반영: 빌드 에이전트와 CI 전용 DB 컨테이너 (PR #48)
+- 리뷰: 모든 PR이 같은 `safeoo_ci`를 쓰는 점, 컨트롤러가 자격 증명을 가진 채 직접 빌드하는 점, CI DB 계정이 개발 계정과 같은 점
+- 구조 변경: 컨테이너 3개로 분리
+  - 컨트롤러: 실행기 0개(빌드 안 함), 비밀값은 여기만
+  - 빌드 에이전트: SSH로 연결, 비밀값 없음. CI DB 비밀번호는 백엔드 테스트 단계에서만 받음
+  - CI 전용 DB: 에이전트만 닿는 내부 네트워크, 계정 `safeoo_ci`(DB 소유자, 관리자 아님), 메모리(tmpfs)
+- 결정
+  - 계정만 나누지 않고 DB 컨테이너를 분리: Jenkins가 개발 DB에 접근할 경로 자체를 없앰. 개발 DB가 꺼져 있어도 CI가 돎
+  - 빌드별 DB는 만들지 않음: 에이전트 실행기가 1개라 빌드가 동시에 돌지 않는다. 실행기를 늘릴 때 검토
+  - 에이전트 연결은 SSH: 인바운드 에이전트는 접속 비밀값을 미리 알 수 없어 에이전트에 관리자 권한을 주거나 수동 복사가 필요함
+  - SSH 키와 CI DB 비밀번호는 `init-secrets.sh`가 `secrets/`(Git 제외)에 무작위로 생성
+- 문제 해결
+  - 에이전트가 SSH 키를 거부: `jenkins/ssh-agent` 이미지가 `/run`을 볼륨으로 잡아, 그 아래 마운트한 공개 키 파일이 가려졌다. `/etc/jenkins-agent/`로 옮김
+  - 백엔드 테스트 2개 실패(`IngestSchedulerTest`, 컨텍스트 로드 실패): 원인은 "remaining connection slots are reserved". dev 반영으로 테스트가 435개가 되면서, 캐시된 Spring 컨텍스트들의 커넥션 풀 합이 기본 한도 100을 넘었다. CI DB의 `max_connections`를 300으로 올림
+- 검증: PR-48 빌드 #3이 `build-agent`에서 통과(백엔드 435개, 프론트 14개 파일·74개, jar 보관). GitHub 체크 pass. 컨트롤러·에이전트 컨테이너 환경 변수에 비밀값 0, CI DB는 PC 포트 노출 없음
+- 정리: 개발 DB 컨테이너에 만들었던 `safeoo_ci` DB 삭제
+- 남은 것: 테스트가 늘면 로컬 개발 DB(한도 100)에서도 같은 연결 부족이 날 수 있음. 팀에 공유 필요

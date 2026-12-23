@@ -10,4 +10,33 @@
     <select id="countByFile" resultType="_int">
         SELECT count(*) FROM ingest_error WHERE file_id = #{fileId}
     </select>
+
+    <resultMap id="openError" type="com.safeoo.dao.IngestErrorDao$OpenError">
+        <constructor>
+            <idArg column="error_id" javaType="_long"/>
+            <arg column="file_id" javaType="_long"/>
+            <arg column="line_no" javaType="_int"/>
+            <arg column="raw_line" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findOpen" resultMap="openError">
+        SELECT e.error_id, e.file_id, e.line_no, e.raw_line
+        FROM ingest_error e
+        JOIN ingest_file f ON f.file_id = e.file_id
+        WHERE e.status = 'OPEN'
+        <if test="fileId != null">AND e.file_id = #{fileId}</if>
+        ORDER BY split_part(f.file_name, '_', 2), f.site_id, f.file_seq, f.file_id, e.line_no, e.error_id
+    </select>
+
+    <update id="markReprocessed">
+        UPDATE ingest_error SET status = 'REPROCESSED'
+        WHERE status = 'OPEN' AND error_id IN
+        <foreach item="id" collection="errorIds" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <update id="updateOpenReason">
+        UPDATE ingest_error SET error_code = #{errorCode}, message = #{message,jdbcType=VARCHAR}
+        WHERE error_id = #{errorId} AND status = 'OPEN'
+    </update>
 </mapper>

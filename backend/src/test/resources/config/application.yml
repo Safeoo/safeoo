@@ -3,3 +3,9 @@ safeoo:
   ingest:
     # 테스트는 적재를 직접 부른다. 스케줄러가 끼어들면 결과가 달라진다(IngestSchedulerTest만 켠다)
     cron: "-"
+  recall:
+    # 공고 수집도 테스트가 직접 부른다(스케줄러는 RecallNoticeSchedulerTest가 단위 테스트로 본다)
+    cron: "-"
+  report:
+    # 테스트가 만든 PDF는 빌드 폴더에 둔다(저장소의 data/를 건드리지 않게)
+    dir: build/test-reports

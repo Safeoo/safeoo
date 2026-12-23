@@ -40,4 +40,17 @@ public interface IngestFileDao {
 
     int complete(@Param("fileId") long fileId, @Param("status") String status, @Param("totalRows") int totalRows,
                  @Param("okRows") int okRows, @Param("dupRows") int dupRows, @Param("errorRows") int errorRows);
+
+    /**
+     * 적재할 파일: 새로 등록된 파일(RECEIVED)과 재시작할 파일(FAILED). 순서는 {@link #findIdsByStatus}와 같다(⑪).
+     */
+    List<Long> findIdsToLoad();
+
+    /**
+     * 처리 중(PROCESSING)으로 남은 파일을 실패로 바꾼다. 적재 잠금을 잡은 뒤에만 부른다: 잠금이 있으면 다른 적재가 돌 수 없으므로
+     * 처리 중으로 남은 파일은 앱 강제 종료·DB 장애로 끊긴 것이다(⑪ RC-01·RC-05).
+     *
+     * @return 바꾼 파일 수
+     */
+    int failInterrupted(@Param("message") String message);
 }

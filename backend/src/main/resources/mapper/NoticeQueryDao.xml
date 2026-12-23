@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.safeoo.dao.NoticeQueryDao">
+
+    <!-- 대시보드 카드와 같은 조건: 최초 수집 시각은 양 끝 포함, 후보 상태는 그 상태 후보가 하나 이상 있는 공고(공고 단위) -->
+    <sql id="where">
+        <where>
+            <if test="f.matchStatus != null">AND n.match_status = #{f.matchStatus}</if>
+            <if test="f.createdFrom != null">AND n.cret_dtm &gt;= #{f.createdFrom}</if>
+            <if test="f.createdBefore != null">AND n.cret_dtm &lt; #{f.createdBefore}</if>
+            <if test="f.firstSeenFrom != null">AND n.first_seen_at &gt;= #{f.firstSeenFrom}</if>
+            <if test="f.firstSeenTo != null">AND n.first_seen_at &lt;= #{f.firstSeenTo}</if>
+            <if test="f.candidateStatus != null">
+                AND EXISTS (SELECT 1 FROM match_candidate c
+                            WHERE c.notice_id = n.notice_id AND c.status = #{f.candidateStatus})
+            </if>
+        </where>
+    </sql>
+
+    <select id="count" resultType="long">
+        SELECT count(*) FROM recall_notice n
+        <include refid="where"/>
+    </select>
+
+    <resultMap id="noticeRow" type="com.safeoo.dao.NoticeQueryDao$NoticeRow">
+        <constructor>
+            <idArg column="notice_id" javaType="_long"/>
+            <arg column="rtrvldsuse_seq" javaType="string"/>
+            <arg column="product_name" javaType="string"/>
+            <arg column="business_name" javaType="string"/>
+            <arg column="grade_name" javaType="string"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="first_seen_at" javaType="java.time.LocalDateTime"/>
+            <arg column="last_changed_at" javaType="java.time.LocalDateTime"/>
+            <arg column="match_status" javaType="string"/>
+            <arg column="ai_status" javaType="string"/>
+            <arg column="hazard_type" javaType="string"/>
+            <arg column="severity_hint" javaType="string"/>
+            <arg column="candidate_count" javaType="_int"/>
+            <arg column="pending_count" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 정렬: 최초 수집 시각 ↓, 공고 ID ↓ (§10.1) -->
+    <select id="findPage" resultMap="noticeRow">
+        SELECT n.notice_id, n.rtrvldsuse_seq, n.prdtnm AS product_name, n.bsshnm AS business_name,
+               n.rtrvl_grdcd_nm AS grade_name, n.cret_dtm AS created_at, n.first_seen_at, n.last_changed_at,
+               n.match_status, n.ai_status,
+               CASE WHEN n.ai_status = 'SUCCESS' THEN n.ai_summary ->> 'hazardType' END AS hazard_type,
+               CASE WHEN n.ai_status = 'SUCCESS' THEN n.ai_summary ->> 'severityHint' END AS severity_hint,
+               (SELECT count(*) FROM match_candidate c WHERE c.notice_id = n.notice_id) AS candidate_count,
+               (SELECT count(*) FROM match_candidate c
+                 WHERE c.notice_id = n.notice_id AND c.status = 'PENDING') AS pending_count
+        FROM recall_notice n
+        <include refid="where"/>
+        ORDER BY n.first_seen_at DESC NULLS LAST, n.notice_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <resultMap id="noticeDetail" type="com.safeoo.dao.NoticeQueryDao$NoticeDetailRow">
+        <constructor>
+            <idArg column="notice_id" javaType="_long"/>
+            <arg column="rtrvldsuse_seq" javaType="string"/>
+            <arg column="product_name" javaType="string"/>
+            <arg column="reason" javaType="string"/>
+            <arg column="business_name" javaType="string"/>
+            <arg column="barcode" javaType="string"/>
+            <arg column="report_no" javaType="string"/>
+            <arg column="mfg_date_text" javaType="string"/>
+            <arg column="expiry_text" javaType="string"/>
+            <arg column="product_type" javaType="string"/>
+            <arg column="grade_name" javaType="string"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="first_seen_at" javaType="java.time.LocalDateTime"/>
+            <arg column="last_changed_at" javaType="java.time.LocalDateTime"/>
+            <arg column="match_status" javaType="string"/>
+            <arg column="ai_status" javaType="string"/>
+            <arg column="ai_retry" javaType="java.lang.Integer"/>
+            <arg column="summary" javaType="string"/>
+            <arg column="hazard_type" javaType="string"/>
+            <arg column="severity_hint" javaType="string"/>
+            <arg column="key_product_name" javaType="string"/>
+            <arg column="key_manufacturer" javaType="string"/>
+            <arg column="key_mfg_date" javaType="string"/>
+            <arg column="key_expiry" javaType="string"/>
+            <arg column="ai_no_match_reason" javaType="string"/>
+            <arg column="last_ai_error" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <!--
+        AI 요약은 검증을 통과해 저장된 JSON(§10.4 저장 구조)에서 읽는다. 후보 없음 이유·마지막 AI 실패는 공고가 마지막으로 바뀐
+        뒤의 ai_call_log에서 읽는다(이전 내용의 결과는 보이지 않게)
+    -->
+    <select id="findDetail" resultMap="noticeDetail">
+        SELECT n.notice_id, n.rtrvldsuse_seq, n.prdtnm AS product_name, n.rtrvlprvns AS reason,
+               n.bsshnm AS business_name, n.brcdno AS barcode, n.prdlst_report_no AS report_no,
+               n.mnfdt AS mfg_date_text, n.distbtmlmt AS expiry_text, n.prdlst_type AS product_type,
+               n.rtrvl_grdcd_nm AS grade_name, n.cret_dtm AS created_at, n.first_seen_at, n.last_changed_at,
+               n.match_status, n.ai_status, n.ai_retry,
+               s.summary ->> 'summary' AS summary, s.summary ->> 'hazardType' AS hazard_type,
+               s.summary ->> 'severityHint' AS severity_hint,
+               s.summary -> 'keyIdentifiers' ->> 'productName' AS key_product_name,
+               s.summary -> 'keyIdentifiers' ->> 'manufacturer' AS key_manufacturer,
+               s.summary -> 'keyIdentifiers' ->> 'mfgDate' AS key_mfg_date,
+               s.summary -> 'keyIdentifiers' ->> 'expiry' AS key_expiry,
+               (SELECT l.response_json ->> 'noMatchReason' FROM ai_call_log l
+                 WHERE l.ref_type = 'NOTICE' AND l.ref_id = n.notice_id AND l.purpose = 'AI_MATCH'
+                   AND l.status = 'SUCCESS' AND l.created_at &gt;= n.last_changed_at
+                   AND jsonb_typeof(l.response_json) = 'object'
+                 ORDER BY l.created_at DESC, l.log_id DESC LIMIT 1) AS ai_no_match_reason,
+               (SELECT l.error FROM ai_call_log l
+                 WHERE l.ref_type = 'NOTICE' AND l.ref_id = n.notice_id AND l.status = 'FAILED'
+                   AND l.created_at &gt;= n.last_changed_at
+                 ORDER BY l.created_at DESC, l.log_id DESC LIMIT 1) AS last_ai_error
+        FROM recall_notice n
+        LEFT JOIN LATERAL (SELECT CASE WHEN n.ai_status = 'SUCCESS' THEN n.ai_summary END AS summary) s ON TRUE
+        WHERE n.notice_id = #{noticeId}
+    </select>
+
+    <select id="exists" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM recall_notice WHERE notice_id = #{noticeId})
+    </select>
+
+    <resultMap id="candidateRow" type="com.safeoo.dao.NoticeQueryDao$CandidateRow">
+        <constructor>
+            <idArg column="candidate_id" javaType="_long"/>
+            <arg column="notice_id" javaType="_long"/>
+            <arg column="item_code" javaType="string"/>
+            <arg column="item_name" javaType="string"/>
+            <arg column="item_type" javaType="string"/>
+            <arg column="virtual_item" javaType="_boolean"/>
+            <arg column="method" javaType="string"/>
+            <arg column="confidence" javaType="java.math.BigDecimal"/>
+            <arg column="evidence" javaType="string"/>
+            <arg column="status" javaType="string"/>
+            <arg column="reviewed_by_name" javaType="string"/>
+            <arg column="reviewed_at" javaType="java.time.LocalDateTime"/>
+            <arg column="review_comment" javaType="string"/>
+            <arg column="reviewed_before_change" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="candidateColumns">
+        SELECT c.candidate_id, c.notice_id, i.item_code, i.name AS item_name, i.item_type,
+               COALESCE(i.is_recall_linked, FALSE) AS virtual_item, c.method, c.confidence, c.evidence, c.status,
+               u.name AS reviewed_by_name, c.reviewed_at, c.review_comment,
+               (c.reviewed_at IS NOT NULL AND c.reviewed_at &lt; n.last_changed_at) AS reviewed_before_change
+        FROM match_candidate c
+        JOIN item i ON i.item_id = c.item_id
+        JOIN recall_notice n ON n.notice_id = c.notice_id
+        LEFT JOIN app_user u ON u.user_id = c.reviewed_by
+    </sql>
+
+    <select id="findCandidates" resultMap="candidateRow">
+        <include refid="candidateColumns"/>
+        WHERE c.notice_id = #{noticeId}
+        ORDER BY (c.status = 'PENDING') DESC, c.confidence DESC NULLS LAST, c.candidate_id
+    </select>
+
+    <select id="findCandidate" resultMap="candidateRow">
+        <include refid="candidateColumns"/>
+        WHERE c.candidate_id = #{candidateId}
+    </select>
+
+    <select id="findNoticeDataAsOf" resultType="java.time.LocalDateTime">
+        SELECT GREATEST(
+            (SELECT MAX(GREATEST(first_seen_at, last_changed_at)) FROM recall_notice),
+            (SELECT MAX(e.end_time) FROM batch_job_execution e
+               JOIN batch_job_instance i ON i.job_instance_id = e.job_instance_id
+              WHERE i.job_name = 'recallNoticeJob' AND e.status = 'COMPLETED'))
+    </select>
+
+    <select id="findReviewDataAsOf" resultType="java.time.LocalDateTime">
+        SELECT GREATEST(
+            (SELECT MAX(GREATEST(first_seen_at, last_changed_at)) FROM recall_notice),
+            (SELECT MAX(e.end_time) FROM batch_job_execution e
+               JOIN batch_job_instance i ON i.job_instance_id = e.job_instance_id
+              WHERE i.job_name = 'recallNoticeJob' AND e.status = 'COMPLETED'),
+            (SELECT MAX(reviewed_at) FROM match_candidate))
+    </select>
+</mapper>

@@ -38,6 +38,9 @@ dependencies {
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:4.1.0'
 	implementation 'org.springframework.ai:spring-ai-starter-model-openai'
+	// 위험 브리핑 PDF (F09, PROJECT_SPEC §10.5): HTML → Jsoup XHTML 정규화 → Openhtmltopdf(PDFBox 3)
+	implementation 'io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.2.4'
+	implementation 'org.jsoup:jsoup:1.21.2'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-batch-jdbc-test'

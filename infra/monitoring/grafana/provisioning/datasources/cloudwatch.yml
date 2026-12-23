@@ -1,0 +1,10 @@
+# AWS 지표(EC2·RDS·ALB·CloudFront). 자격 증명은 AWS SDK 기본 순서로 찾는다:
+# AWS 모니터링 EC2에서는 IAM 역할, 로컬에서는 docker-compose.aws.yml로 연결한 ~/.aws 파일.
+apiVersion: 1
+datasources:
+  - name: CloudWatch
+    uid: cloudwatch
+    type: cloudwatch
+    jsonData:
+      authType: default
+      defaultRegion: ap-northeast-2
