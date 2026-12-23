@@ -42,13 +42,13 @@ const detailOf = (menuPath, path, component) => {
 }
 const detailRoutes = [
   detailOf('/notices', '/notices/:id(\\d+)', NoticeDetailView),
+  detailOf('/recalls', '/recalls/:id', RecallView),
 ]
 
 export const routes = [
   { path: '/', redirect: '/dashboard' },
   { path: '/login', component: LoginView, meta: { public: true, guestOnly: true, bare: true } },
   ...menuRoutes,
-  { path: '/recalls/:id', component: RecallView, meta: { roles: MENU.find(m => m.path === '/recalls').roles } },
   ...detailRoutes,
   { path: '/forbidden', component: ForbiddenView },
   { path: '/:pathMatch(.*)*', component: NotFoundView, meta: { public: true } },
