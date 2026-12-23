@@ -1,0 +1,19 @@
+# AWS 모니터링 EC2 전용 덧붙임. deploy-monitoring.sh가 docker-compose.yml과 함께 쓴다.
+# Grafana는 CloudFront /grafana/* → Internal ALB → 이 EC2:3000 으로 열리므로 익명 접근을 끄고 로그인을 켠다.
+#   admin  : 관리용. 비밀번호는 Parameter Store /safeoo/grafana/admin-password
+#   viewer : 운영 화면에서 보는 읽기 전용 계정. /safeoo/grafana/viewer-password
+# GRAFANA_ROOT_URL은 deploy-monitoring.sh가 .env로 넣는다(https://<CloudFront 주소>/grafana/).
+services:
+  grafana:
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:?deploy-monitoring.sh로 배포한다}
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+    volumes:
+      - /opt/monitoring-secrets/grafana-admin-password:/run/secrets/grafana-admin-password:ro
+    # ALB가 VPC 안에서 접근한다(보안 그룹이 ALB에서 오는 3000만 허용)
+    ports: !override
+      - "3000:3000"
