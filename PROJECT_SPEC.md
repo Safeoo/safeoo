@@ -787,21 +787,27 @@ SCR-10 [Job 이력] → [파일 상태] → [오류 행] → [재처리 결과]
   `{ "summary": "2문장 이내", "hazardType": "미생물|이물|화학|표시기준|영업·신고 위반|기타", "keyIdentifiers": {"productName":"", "manufacturer":"", "mfgDate":null, "expiry":null}, "severityHint": "높음|중간|낮음" }`
   - `hazardType`: 사유가 여러 개면 건강 위해(미생물·이물·화학)를 우선하고, `영업·신고 위반`은 그것만 있을 때 쓴다(팀 결정 2026-12-11).
   - `severityHint`: AI가 정한다(팀 결정 2026-12-11). 프롬프트 규칙은 1등급=높음, 2등급=중간, 3등급=낮음이다. 등급이 비었거나 `자율회수`이면 회수 사유로 판단한다.
-- **AI-MATCH (F06-02)** 입력: 공고 요약 + 원문 핵심 필드. Tool: `searchProducts(keyword)`, `searchMaterials(keyword, supplierName)`, `getPurchaseHistory(itemCode)`. 출력 JSON: `{ "candidates":[{"itemCode":"", "confidence":0.0~1.0, "evidence":"Tool 결과 인용"}], "noMatchReason": null }` (최대 5개). 서버 검증: itemCode ∈ Tool 결과, confidence 범위, 실패 시 1회 재요청 후 AI_FAILED.
+- **AI-MATCH (F06-02)** 입력: 공고 요약 + 원문 핵심 필드. Tool: `searchProducts(keyword)`, `searchMaterials(keyword, supplierName)`, `getPurchaseHistory(itemCode)`. 출력 JSON: `{ "candidates":[{"itemCode":"", "confidence":0.0~1.0, "evidence":"Tool 결과 인용"}], "noMatchReason": null }` (최대 5개). 서버 검증: itemCode ∈ Tool 결과, confidence 범위, 실패 시 1회 재요청 후 AI_FAILED. 검증을 통과한 후보에는 신뢰도 상한을 적용한다(아래).
   - 구현(2026-12-18): Tool은 `ai.tool`의 `ItemSearchTool`(`searchProducts`, `searchMaterials`)·`PurchaseHistoryTool`(`getPurchaseHistory`), 읽기 전용이며 `ItemSearchService` → `ItemDao`(이름 부분 일치·pg_trgm 유사도, 최대 10건 / 입고 이력 최대 20건)에 위임한다. Tool은 호출마다 새로 만들어 그 호출에서 Tool이 돌려준 품목 코드만 후보로 인정한다.
-  - 입력: 사용자 메시지 JSON(`summary`, `PRDTNM`, `BSSHNM`, `PRDLST_TYPE`, `RTRVLPRVNS`). 요약이 없거나 실패했으면 `summary`는 빈 값. 응답은 strict json_schema(`ai-match_v1.schema.json`). strict 모드에 맞춰 개수·범위 제약은 스키마에서 빼고 서버에서 검증한다.
+  - 입력: 사용자 메시지 JSON(`summary`, `PRDTNM`, `BSSHNM`, `PRDLST_TYPE`, `RTRVLPRVNS`). 요약이 없거나 실패했으면 `summary`는 빈 값. 응답은 strict json_schema(`ai-match_v2.schema.json`, v1과 같은 구조). strict 모드에 맞춰 개수·범위 제약은 스키마에서 빼고 서버에서 검증한다.
   - 재요청: 서버 검증 실패(환각 itemCode, 범위, 빈 근거, 5개 초과, 스키마 위반)면 오류 내용을 붙여 1번 다시 요청한다. 호출 자체의 실패(타임아웃·HTTP 오류)는 다시 요청하지 않는다. 각 요청을 `ai_call_log`에 `SUCCESS`·`RETRY`·`FAILED`로 남기고 Tool 호출 내역은 `tool_calls`에 둔다.
   - 실패 횟수: 공고에 매칭 실패 칼럼이 없어, 공고 내용이 마지막으로 바뀐 뒤(`last_changed_at`)의 `AI_MATCH` `FAILED` 로그 수로 센다. 3번째면 `MANUAL_REQUIRED`.
+  - 신뢰도 상한(2026-12-23, `ai.ConfidenceCap`): 자사 완제품은 자사가 만든 것이라 다른 회사의 공고 제품과 이름이 같아도 같은 제품일 가능성이 낮다. 공고 제품이 자사와 이어지는 경로는 "공고 제조업체에게서 원재료를 샀다"이므로, 그것을 Tool 결과로 확인한 정도로 상한을 둔다. 매입 이력(`getPurchaseHistory`)의 공급사가 공고 제조업체와 같으면 상한 없음, 품목 공급사만 같으면 0.7, 그 밖(이름만 비슷함, 공고에 제조업체 없음)은 0.3.
+    - 판단은 모델이 쓴 근거가 아니라 그 호출의 Tool 결과(품목 공급사, 매입 이력 공급사)로 한다. 회사 이름은 법인 표기(`(주)`, `주식회사`, `농업회사법인` 등)·띄어쓰기·기호를 빼고 한쪽이 다른 쪽을 포함하면 같은 회사로 본다(정규화 뒤 2자 미만은 비교하지 않음).
+    - 상한을 넘으면 거부하지 않고 값을 낮춘다. 근거 끝에 `[서버 조정: 신뢰도 0.90 → 0.30. 이유]`를 붙이고 조정한 신뢰도 순으로 다시 정렬한다. 모델 원래 응답은 `ai_call_log.response_json`에 그대로 남는다.
+  - 프롬프트 v2 규칙(2026-12-23, `ai-match_v2.st`): 검색 순서는 공고 제조업체로 원재료 검색 → 찾은 원재료의 매입 이력 확인 → 완제품 검색. 매입 이력이 0건이거나 매입처가 공고 제조업체가 아닌 원재료는 후보에서 뺀다(팀 결정 2026-12-23, 사지 않았거나 다른 업체에서 산 원재료에는 회수 대상 제품이 들어올 수 없음). 신뢰도 기준은 0.8~1.0(매입처가 공고 제조업체와 같음)과 0.1~0.3(이름만 같거나 비슷함) 두 등급이고, 근거는 "일치: … 차이: …" 형식으로 Tool 결과와 공고 원문 값만 쓴다. 서버 0.7 상한은 모델이 매입처가 다른 원재료를 높게 줄 때의 안전장치다.
   - 실호출 확인(GMS gpt-4.1-mini, 공고 2건): Tool Calling과 strict json_schema를 함께 써도 동작한다. 1건은 `searchMaterials`→`searchProducts` 2번 호출로 후보 1개(12.0s, 첫 호출), 1건은 검색 3번 후 후보 없음과 이유(6.2s).
 - **AI-IMPACT (F06-03, SHOULD)**: Tool 연쇄 `getLots(itemCode)` → `getInventory(lotIds)` → `getDeliveries(lotIds)`, 최종 응답은 Tool 결과 수치만 인용.
 - 공통: temperature 0~0.2, 타임아웃 30s, 응답 JSON 스키마 검증(BeanOutputConverter), 모든 호출 `ai_call_log` 기록, 비활성 플래그 `safeoo.ai.enabled=false` 시 수동 경로만.
 - 모델·제공자(③ 확인, 2026-12-11): SSAFY GMS(OpenAI 호환 게이트웨이). base-url `https://gms.ssafy.io/gmsapi/api.openai.com/v1`, 키는 팀원 개인 GMS 키를 `.env`로 주입. 기본 모델 `gpt-4.1-mini`(대체 `gpt-4o-mini`). 확인한 기능: Chat Completions, `response_format: json_schema`(strict), Tool Calling(`tools`/`tool_calls`).
 - 측정(③ 스모크, gpt-4.1-mini, 실제 공고 5건): AI-SUM 스키마 통과 5/5, 지연 2.7~3.2s, 1건당 입력 약 470·출력 약 100 토큰. Tool Calling 1회 1.4s. 결과: `docs/ai/eval/2026-12-11_ai-sum_v0_smoke.json`.
-- 프롬프트·스키마: 앱이 쓰는 현행 버전은 `backend/src/main/resources/prompts/`(`ai-sum_v1.st`, `ai-sum_v1.schema.json`, `ai-match_v1.st`, `ai-match_v1.schema.json`). `ai_call_log`에는 `prompt_id`(`ai-sum`, `ai-match`)와 `prompt_version`(`v1`)을 나눠 넣는다(`prompt_version`이 10자라서). 이전 버전과 아직 코드에 없는 것은 `docs/ai/prompts/`(`ai-sum_v0.st`, `ai-match_v0.st`)와 `docs/ai/schemas/`. 새 버전은 `prompts/`에 파일을 추가하고 이전 버전은 지우지 않는다.
+- 프롬프트·스키마: 앱이 쓰는 현행 버전은 `backend/src/main/resources/prompts/`(`ai-sum_v1.st`, `ai-sum_v1.schema.json`, `ai-match_v2.st`, `ai-match_v2.schema.json`. 이전 `ai-match_v1.*`도 같은 위치에 둔다). `ai_call_log`에는 `prompt_id`(`ai-sum`, `ai-match`)와 `prompt_version`(`v1`, `v2`)을 나눠 넣는다(`prompt_version`이 10자라서). 이전 버전과 아직 코드에 없는 것은 `docs/ai/prompts/`(`ai-sum_v0.st`, `ai-match_v0.st`)와 `docs/ai/schemas/`. 새 버전은 `prompts/`에 파일을 추가하고 이전 버전은 지우지 않는다.
 - 프롬프트 버전별 결과(§12.4 기록):
   - v0 → v1 변경: 요약에서 날짜 제외. v0에서는 소비기한을 "~까지 회수된다"로 잘못 서술한 사례가 1건 있었다. 위해 유형에 `영업·신고 위반`을 추가하고 유형별 정의를 넣었다. 등급이 없거나 `자율회수`일 때 규칙을 정했다.
   - v1 평가(gpt-4.1-mini, 실제 공고 40건): 25건은 최신 공고, 8건은 영업·신고 위반 공고, 7건은 등급이 비었거나 `자율회수`인 공고다. 결과는 스키마 통과 40/40, 호출 실패 0, 요약 내 날짜 0건, 등급-심각도 불일치 0건, 지연 평균 2.61s·p95 3.72s·최대 4.55s. 결과 파일은 `docs/ai/eval/2026-12-11_ai-sum_v1_eval40.json`.
   - 남은 개선점: 문장 끝이 "~된다"와 "~됩니다"로 섞인다.
+  - AI-MATCH v1 → v2 변경: v1은 신뢰도 기준 없이 "Tool 결과 인용"만 요구해, 실제 공고(들기름, 제조업체 성림방앗간)에서 이름만 같은 자사 완제품 5개를 모두 0.9로, 근거는 품목명뿐으로 냈다. v2에 위 규칙(검색 순서, 매입 0건·매입처 불일치 제외, 신뢰도 두 등급, 일치·차이 근거)을 넣었다.
+  - AI-MATCH v2 확인(gpt-4.1-mini, 2026-12-17 실제 공고 20건, 정식 평가 아님): 데모 마스터 그대로면 20건 모두 후보 없음(데모 공급사 이름이 가상이라 제조업체와 맞지 않음, 들기름은 "제조업체가 달라 관련 품목으로 보기 어렵다"). 로컬 시험 데이터로 공고 제조업체와 같은 공급사·원재료를 넣으면, 그 업체 매입이 있는 원재료만 0.9로 올리고 매입일·LOT을 근거로 인용했다. 매입 0건, 다른 업체에서 매입한 경우는 제외했다. v1·v2를 같은 공고 묶음으로 비교하는 평가(§12.4)는 남았다.
 - 저장(`recall_notice.ai_summary`, jsonb): 서버 검증을 통과한 AI-SUM 응답을 위 출력 JSON 구조 그대로 저장한다(라벨은 한글 값, `keyIdentifiers` 중첩 유지). 코드의 `NoticeSummary`는 이 JSON을 읽어 쓰는 형태이고 저장 구조가 아니다. 어떤 프롬프트 버전으로 만든 요약인지는 같은 공고의 `ai_call_log.prompt_version`으로 확인한다. `keyIdentifiers.productName`·`manufacturer`는 빈 문자열은 허용하고 누락·null은 거부한다.
 - `keyIdentifiers.mfgDate`·`expiry`는 원문 문자열이며 날짜가 아니다. LOT 선택(F05-05)에는 AI 값이 아니라 §8.5 변환 클래스의 파싱 결과를 쓴다.
 
@@ -1227,3 +1233,4 @@ WHERE NOT EXISTS (
 | v0.9.1 | 2026-12-17 | #15 리뷰 반영: §10.4 `ai_summary` 저장 구조(AI-SUM 응답 그대로)와 `keyIdentifiers` 필수 값 검증 명시 |
 | v0.10 | 2026-12-17 | F05-01·F06-01 DB 연결: §10.3 `recallNoticeJob` Step 구성을 구현대로 갱신(수집·반영 한 Tasklet, Step 대상은 DB 상태), §7.4 `ai_status` 전이 추가 |
 | v0.11 | 2026-12-18 | F06-02: §10.4 AI-MATCH 구현 내용(Tool·입력·재요청·실패 횟수·실호출 결과)과 프롬프트 v1 위치, `ai_call_log` 프롬프트 ID·버전 분리, §10.3 aiMatchStep |
+| v0.12 | 2026-12-23 | F06-02: §10.4 AI-MATCH 신뢰도 상한(Tool 결과로 확인한 제조업체 경로별 상한 없음/0.7/0.3), 프롬프트 v2 규칙(매입 0건·매입처 불일치 원재료 제외, 신뢰도 두 등급, 일치·차이 근거)과 실호출 확인 결과 |

@@ -22,7 +22,7 @@ public class PurchaseHistoryTool {
     @Tool(name = "getPurchaseHistory", description = "자사 원재료의 입고(매입) 이력을 최근 순으로 최대 20건 조회한다")
     public List<PurchaseRecord> getPurchaseHistory(@ToolParam(description = "원재료 품목 코드") String itemCode) {
         List<PurchaseRecord> records = service.purchaseHistory(itemCode);
-        recorder.recordCall("getPurchaseHistory", ItemSearchTool.args("itemCode", itemCode), records.size());
+        recorder.recordPurchases(itemCode, ItemSearchTool.args("itemCode", itemCode), records);
         return records;
     }
 }

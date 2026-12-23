@@ -99,6 +99,45 @@ class SpringAiNoticeMatcherTest {
     }
 
     @Test
+    @DisplayName("이름만 비슷한 완제품은 신뢰도를 0.3으로 낮추고, 공고 제조업체가 공급사인 원재료는 0.7까지 둔다")
+    void match_confidenceCappedByToolFacts() {
+        // given: 공고 제조업체는 태광푸드. 원재료 M0101의 공급사가 (주)태광푸드, 완제품 P0001은 이름만 비슷하다
+        jdbc.update("INSERT INTO supplier (supplier_code, name, is_virtual) VALUES ('S900', '(주)태광푸드', TRUE)");
+        jdbc.update("INSERT INTO item (item_code, item_type, name, unit, supplier_id) "
+                + "SELECT 'M0101', 'MATERIAL', '양념 돼지갈비 소스', 'KG', supplier_id FROM supplier WHERE supplier_code = 'S900'");
+        respond(toolCall("searchMaterials", "{\"keyword\":\"돼지갈비\",\"supplierName\":\"태광푸드\"}"));
+        respond(toolCall("searchProducts", "{\"keyword\":\"돼지갈비\"}"));
+        respond(answer("{\"candidates\":["
+                + "{\"itemCode\":\"P0001\",\"confidence\":0.95,\"evidence\":\"품목명 일치\"},"
+                + "{\"itemCode\":\"M0101\",\"confidence\":0.9,\"evidence\":\"공급사 (주)태광푸드\"}],"
+                + "\"noMatchReason\":null}"));
+
+        // when
+        MatchResult r = matcher.match(notice, null);
+
+        // then
+        assertThat(r.status()).isEqualTo(MatchResult.Status.SUCCESS);
+        assertThat(r.candidates()).extracting(MatchResult.AiCandidate::itemCode).containsExactly("M0101", "P0001");
+        assertThat(r.candidates().get(0).confidence()).isEqualByComparingTo("0.7");
+        assertThat(r.candidates().get(1).confidence()).isEqualByComparingTo("0.3");
+        assertThat(r.candidates().get(1).evidence()).contains("서버 조정", "태광푸드");
+        // 모델의 원래 응답은 로그용 Attempt에 그대로 남는다
+        assertThat(r.attempts().get(0).rawResponse()).contains("0.95");
+    }
+
+    @Test
+    @DisplayName("프롬프트 v2: 시스템 프롬프트에 신뢰도 기준과 근거 형식이 실리고 결과에 v2가 남는다")
+    void match_usesPromptV2() {
+        respond(toolCall("searchProducts", "{\"keyword\":\"돼지갈비\"}"));
+        respond(answer("{\"candidates\":[],\"noMatchReason\":\"자사 완제품 검색 결과가 공고 제품과 다르다\"}"));
+
+        MatchResult r = matcher.match(notice, null);
+
+        assertThat(r.promptVersion()).isEqualTo("v2");
+        assertThat(REQUESTS.get(0).toString()).contains("confidence 기준", "일치:", "차이:");
+    }
+
+    @Test
     @DisplayName("RC-24: Tool 결과에 없는 itemCode면 1번 재요청하고, 또 그러면 FAILED")
     void hallucinationRetriedOnceThenFails() {
         for (int i = 0; i < 2; i++) {

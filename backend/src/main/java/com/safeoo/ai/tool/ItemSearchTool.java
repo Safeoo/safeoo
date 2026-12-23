@@ -24,7 +24,7 @@ public class ItemSearchTool {
     @Tool(name = "searchProducts", description = "자사 완제품을 이름으로 검색한다. 이름 일부나 비슷한 이름도 찾는다. 최대 10건")
     public List<ItemHit> searchProducts(@ToolParam(description = "제품명 또는 핵심 명사") String keyword) {
         List<ItemHit> hits = service.searchProducts(keyword);
-        recorder.record("searchProducts", args("keyword", keyword), codes(hits));
+        recorder.recordSearch("searchProducts", args("keyword", keyword), hits);
         return hits;
     }
 
@@ -35,12 +35,8 @@ public class ItemSearchTool {
         List<ItemHit> hits = service.searchMaterials(keyword, supplierName);
         Map<String, String> args = args("keyword", keyword);
         args.put("supplierName", supplierName);
-        recorder.record("searchMaterials", args, codes(hits));
+        recorder.recordSearch("searchMaterials", args, hits);
         return hits;
-    }
-
-    private static List<String> codes(List<ItemHit> hits) {
-        return hits.stream().map(ItemHit::itemCode).toList();
     }
 
     static Map<String, String> args(String key, String value) {
