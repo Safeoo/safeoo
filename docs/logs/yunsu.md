@@ -755,3 +755,32 @@
 
 ### 미해결
 - `PROJECT_SPEC.md` SCR-10에 모니터링 탭 반영: 별도 PR로 제안
+
+## 2026-12-24 · AWS 정리와 부하 테스트 데이터 재현 방법
+
+- 측정이 끝나 AWS를 모두 지움: `terraform destroy`(69개), RDS 스냅샷 `safeoo-load-1m`도 삭제
+- 앞으로는 스냅샷 복원(`db_snapshot_identifier`)이 아니라 아래 순서로 같은 데이터를 다시 만들어 적재한다
+
+### 결정
+- 스냅샷을 남기지 않음: 데이터가 생성기로 만든 가상 데이터이고, 같은 seed로 바이트까지 같은 파일이 다시 나온다(아래 검증). 스냅샷(50GB)은 보관만 해도 비용이 나간다
+
+### 재현 방법 (저장소 루트에서, 표준 라이브러리만 사용)
+1. `python simulator/generate_master.py` → `data/generated/master_seed.sql` (seed 42 기본값)
+2. `python simulator/generate_bulk.py --rows 1000000 --out data/load/staging` (seed 42 기본값, 로컬 약 13초)
+3. `terraform apply`(`db_snapshot_identifier` 없이) → 앱 DB 계정 만들기(`infra/terraform/README.md` §3) → `deploy-backend.sh`
+4. `infra/scripts/load-data.sh start` → `status` → `finish`(정합성 SQL)
+
+| 항목 | 값 |
+|---|---|
+| 생성기 커밋 | `generate_master.py` `6c2bf5c`, `generate_bulk.py` `700b098` (이후 바뀌었으면 이 커밋으로 실행) |
+| 기간 | 2025-12-01부터 365일(코드에 고정, 실행 날짜와 무관) |
+| 마스터 | 사업장 25, 공급사 80, 납품처 500, 품목 1,000, BOM 1,948 |
+| `master_seed.sql` SHA-256 | `91b3820567c2f9d81d0dffdce00526fe89bdcbd60c5cd8fe5751dcd2af17db0a` |
+| 거래 CSV | 사업장별 25개, 1,000,001행(헤더 제외) |
+| CSV 묶음 해시 | `4aa2693847a9fa832bcf1fa136593c291d077eaa6551e48acec1598178d677f5` |
+| AWS 적재 결과(12-23) | 9분 20초(약 1,790행/초), 불일치·음수 재고 0 |
+
+CSV 묶음 해시 확인: `cd data/load/staging && find . -name '*.csv' | sort | xargs sha256sum | sha256sum` (Git Bash)
+
+### 검증
+- 생성기를 두 번 돌려 CSV 묶음 해시 동일, AWS에 실제로 올렸던 `data/load/staging`과도 동일. `master_seed.sql`도 12-14 기록과 같은 해시
